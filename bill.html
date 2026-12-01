@@ -313,6 +313,13 @@
 
 .sync-badge{display:none;font-size:12px;padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:#fff;align-self:center;margin-right:auto}
 .sync-badge.ok{color:#0f5c4c}.sync-badge.pend{color:#b26a00}.sync-badge.off{color:#777}
+
+#lockScreen{display:none;position:fixed;inset:0;z-index:5000;background:#0f5c4c;align-items:center;justify-content:center;padding:16px}
+.lock-card{background:#fff;border-radius:14px;padding:28px;width:100%;max-width:320px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.lock-card h2{margin:0 0 4px;color:#0f5c4c}.lock-card p{margin:0 0 14px;color:#666;font-size:13px}
+.lock-card input{width:100%;padding:12px;font-size:22px;text-align:center;letter-spacing:8px;border:1px solid #cfd8d5;border-radius:8px;margin-bottom:12px}
+.lock-card button{width:100%}#lockMsg{margin-top:10px;font-size:13px;color:#b3261e;min-height:16px}
+@media print{#lockScreen{display:none !important}}
 </style>
 </head>
 <body>
@@ -335,6 +342,7 @@
 <div class="main-content">
 <div class="toolbar">
   <span id="syncBadge" class="sync-badge"></span>
+  <button class="secondary" onclick="lockApp()" id="lockBtn" style="display:none;">🔒 Lock</button>
   <button class="secondary" onclick="discardLoadedBill(currentTab)" id="newBtn">➕ New Bill</button>
   <button class="secondary" onclick="convertQuoteToInvoice()" id="convertBtn" style="display:none;">➡ Convert to Invoice</button>
   <button class="secondary" onclick="saveCurrentDocToLog()" id="logBtn">💾 Save to Bills Log</button>
@@ -657,6 +665,15 @@ Phone: +91 00000 00000</textarea>
       Token is browser mein save hota hai, to shared/public computer par use mat karo.</details>
   </div>
 
+  <h2>🔒 App Lock (PIN)</h2>
+  <div class="settings-block">
+    <div class="settings-hint">Is device par app kholte hi (aur 5 min background mein rehne ke baad) PIN maangega. Ye sirf screen lock hai, data encrypt nahi hota. PIN bhool gaye to browser data clear karna padega, uske baad GitHub se Restore karo.</div>
+    <div class="settings-row"><input id="newPin" type="password" inputmode="numeric" maxlength="8" placeholder="Naya PIN (4-8 digit)" autocomplete="off"></div>
+    <button class="small" onclick="savePin()">Set / Change PIN</button>
+    <button class="small secondary" onclick="removePin()">Remove PIN</button>
+    <span class="saved-msg" id="savedMsgPin">Saved ✓</span>
+  </div>
+
   <h2>UPI Payment QR</h2>
   <div class="settings-block">
     <div class="settings-hint">Invoice/Quotation ke niche ek UPI QR code apne-aap dikhega jisme us bill ka exact amount pehle se bhara hoga — client scan karke seedha pay kar sakega. Khali chhodne par QR nahi dikhega. Ye QR bilkul offline (isi browser mein) generate hota hai.</div>
@@ -721,6 +738,16 @@ Phone: +91 00000 00000</textarea>
 </div>
 </div><!-- /main-content -->
 </div><!-- /app-layout -->
+
+<div id="lockScreen">
+  <div class="lock-card">
+    <h2>🔒 BillDesk</h2>
+    <p>PIN daalo</p>
+    <input id="lockPin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" onkeydown="if(event.key==='Enter')unlockApp()">
+    <button onclick="unlockApp()">Unlock</button>
+    <div id="lockMsg"></div>
+  </div>
+</div>
 
 <div id="prodModal" class="modal" style="display:none">
   <div class="modal-card">
@@ -2024,6 +2051,48 @@ async function ghRestore(){
   setTimeout(()=>{ const k=ghCfg(); if(k.token && k.auto!==false && navigator.onLine) ghSync('auto'); },3000);
   if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
+
+/* ---------- DEFAULT LOGO/SIGNATURE FROM REPO + PIN LOCK ---------- */
+async function loadRepoImage(names,key,setter){
+  if(loadJSON(key,'')||!/^https?:$/.test(location.protocol)) return;
+  for(const n of names){
+    try{
+      const r=await fetch(n,{cache:'no-cache'}); if(!r.ok||!(r.headers.get('content-type')||'').startsWith('image/')) continue;
+      const blob=await r.blob(); const url=await new Promise(res=>{ const f=new FileReader(); f.onload=()=>res(f.result); f.readAsDataURL(blob); });
+      saveJSON(key,url); DOC_TABS.forEach(d=>setter(d,url)); return;
+    }catch(e){}
+  }
+}
+const lockCfg=()=>loadJSON('billdesk_lock',{});
+let lockFails=0, hiddenAt=0;
+async function pinHash(pin,salt){
+  const d=new TextEncoder().encode(salt+':'+pin);
+  if(window.crypto&&crypto.subtle){ const h=await crypto.subtle.digest('SHA-256',d); return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join(''); }
+  let x=5381; d.forEach(b=>{ x=((x<<5)+x+b)>>>0; }); return 'x'+x;
+}
+function lockUi(){ document.getElementById('lockBtn').style.display=lockCfg().hash?'inline-block':'none'; }
+function lockApp(){
+  if(!lockCfg().hash) return;
+  document.getElementById('lockScreen').style.display='flex';
+  const p=document.getElementById('lockPin'); p.value=''; setTimeout(()=>p.focus(),50);
+}
+async function unlockApp(){
+  const c=lockCfg(), m=document.getElementById('lockMsg');
+  if(await pinHash(document.getElementById('lockPin').value,c.salt)===c.hash){ document.getElementById('lockScreen').style.display='none'; m.textContent=''; lockFails=0; }
+  else { lockFails++; m.textContent='Galat PIN'+(lockFails>2?' — thoda ruko…':''); document.getElementById('lockPin').value=''; if(lockFails>2) await new Promise(r=>setTimeout(r,Math.min(lockFails,6)*1000)); }
+}
+async function savePin(){
+  const p=document.getElementById('newPin').value.trim();
+  if(!/^\d{4,8}$/.test(p)){ alert('PIN 4 se 8 digit ka hona chahiye.'); return; }
+  const salt=Math.random().toString(36).slice(2)+Date.now().toString(36);
+  saveJSON('billdesk_lock',{salt,hash:await pinHash(p,salt)});
+  document.getElementById('newPin').value=''; flashSaved('savedMsgPin'); lockUi();
+}
+function removePin(){ if(!confirm('PIN hata dein?')) return; saveJSON('billdesk_lock',{}); lockUi(); }
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) hiddenAt=Date.now(); else if(lockCfg().hash && hiddenAt && Date.now()-hiddenAt>300000) lockApp(); });
+lockUi(); lockApp();
+loadRepoImage(['logo.png','logo.jpg','logo.webp'],'app_logo',setLogoUI);
+loadRepoImage(['signature.png','signature.jpg','signature.webp'],'app_sign',setSignUI);
 
 /* ---------- INIT ---------- */
 DOC_TABS.forEach(d=>{ document.getElementById('invDate-'+d).value = todayStr(); });
