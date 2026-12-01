@@ -1270,42 +1270,26 @@ function numberToWords(num){
 
 /* ---------- BACKUP: EXPORT / IMPORT SETTINGS AS JSON ---------- */
 function exportSettingsJSON(){
-  const data = {
-    bizProfile: loadJSON('app_bizProfile', ''),
-    terms: loadJSON('app_terms', {}),
-    upi: loadJSON('app_upi', {}),
-    bankDetails: loadJSON('app_bankDetails', {}),
-    gst: loadJSON('app_gst', {}), numbering: loadJSON('app_numbering', {}), itc: loadJSON('app_itc', {}), logo: loadJSON('app_logo', ''), sign: loadJSON('app_sign', ''),
-    clients: getClients(),
-    products: getProducts(),
-    billsLog: getBillsLog()
-  };
-  downloadFile(JSON.stringify(data, null, 2), 'invoice-settings-backup.json', 'application/json');
+  const data=buildBackup(), c=ghCfg();
+  if(c.token && confirm('GitHub Sync details (TOKEN ke saath) bhi backup file mein daalein?\n\nOK = haan (nayi device par import karte hi sab auto-fill + sync)\nCancel = nahi\n\n⚠ Token wali file secret rakho. Kisi ko mat do, public jagah upload mat karo.'))
+    data.githubSync={owner:c.owner,repo:c.repo,branch:c.branch,path:c.path,token:c.token,auto:c.auto!==false};
+  downloadFile(JSON.stringify(data,null,2),'billdesk-backup-'+todayStr()+'.json','application/json');
 }
 
 function importSettingsJSON(event){
-  const file = event.target.files[0]; event.target.value = ''; if(!file) return;
-  const reader = new FileReader();
-  reader.onload = function(e){
+  const file=event.target.files[0]; event.target.value=''; if(!file) return;
+  const reader=new FileReader();
+  reader.onload=function(e){
     try{
-      const d = JSON.parse(e.target.result);
-      if(!d || typeof d!=='object' || Array.isArray(d) || ['clients','products','billsLog'].some(k=>d[k]!==undefined && !Array.isArray(d[k]))) throw 0;
+      const d=JSON.parse(e.target.result);
+      if(!d||typeof d!=='object'||Array.isArray(d)||['clients','products','billsLog'].some(k=>d[k]!==undefined&&!Array.isArray(d[k]))) throw 0;
       if(!confirm('Import se current Settings, Clients, Products aur Bills Log replace ho jayenge. Continue?')) return;
-      if(d.bizProfile !== undefined) saveJSON('app_bizProfile', d.bizProfile);
-      if(d.terms) saveJSON('app_terms', d.terms);
-      if(d.upi) saveJSON('app_upi', d.upi);
-      if(d.bankDetails) saveJSON('app_bankDetails', d.bankDetails);
-      if(d.gst) saveJSON('app_gst', d.gst);
-      if(d.numbering) saveJSON('app_numbering', d.numbering);
-      if(d.itc) saveJSON('app_itc', d.itc);
-      if(d.logo !== undefined) saveJSON('app_logo', d.logo);
-      if(d.sign !== undefined) saveJSON('app_sign', d.sign);
-      if(d.clients) setClients(d.clients);
-      if(d.products) setProducts(d.products);
-      if(d.billsLog) setBillsLog(d.billsLog);
-      loadBizProfileIntoForm(); loadTermsIntoForm(); loadUpiIntoForm(); loadBankDetailsIntoForm(); loadGstIntoForm(); renderNumberingUI();
-      DOC_TABS.forEach(x=>{ setLogoUI(x, loadJSON('app_logo','')); setSignUI(x, loadJSON('app_sign','')); });
-      renderClients(); renderProducts(); renderBillsLog(); calcTotals('invoice'); calcTotals('quote');
+      applyBackup(d);
+      const g=d.githubSync;
+      if(g&&g.token&&g.owner&&g.repo){
+        _saveJSON('billdesk_sync',Object.assign({},g,{lastSha:''})); ghFillForm();
+      }
+      if(ghCfg().token){ ghVer++; _saveJSON('billdesk_dirty',true); ghBadge(); ghSync('auto'); }
       flashSaved('savedMsgImport');
     }catch(err){ alert('Ye file valid JSON backup nahi hai.'); }
   };
@@ -1940,7 +1924,23 @@ const GH='https://api.github.com';
 const ghCfg=()=>loadJSON('billdesk_sync',{});
 let ghBusy=false, ghApplying=false, ghTimer=null, ghVer=0;
 const _saveJSON=saveJSON;
-saveJSON=function(k,v){ _saveJSON(k,v); if(!ghApplying && /^app_/.test(k)){ ghVer++; _saveJSON('billdesk_dirty',true); ghBadge(); ghSchedule(); } };
+const SETTING_KEYS=['bizProfile','terms','upi','bankDetails','gst','numbering','itc','logo','sign'];
+const COLL={app_clients:'clients',app_products:'products',app_billsLog:'billsLog'};
+function stampColl(k,v){
+  const col=COLL[k], prev=loadJSON(k,[]), pm=new Map(prev.map(x=>[x.id,x])), now=Date.now(), del=loadJSON('billdesk_deleted',{}); del[col]=del[col]||{};
+  const st=o=>{ const c=Object.assign({},o); delete c._u; return JSON.stringify(c); };
+  v.forEach(x=>{ const o=pm.get(x.id); if(!o){ if(!x._u) x._u=now; delete del[col][x.id]; } else if(st(o)!==st(x)) x._u=now; else x._u=o._u||x._u||0; });
+  const ids=new Set(v.map(x=>x.id)); prev.forEach(o=>{ if(!ids.has(o.id)) del[col][o.id]=now; });
+  _saveJSON('billdesk_deleted',del);
+}
+saveJSON=function(k,v){
+  if(!ghApplying && COLL[k] && Array.isArray(v)) stampColl(k,v);
+  _saveJSON(k,v);
+  if(!ghApplying && /^app_/.test(k)){
+    if(!COLL[k]){ const t=loadJSON('billdesk_ts',{}); t[k.slice(4)]=Date.now(); _saveJSON('billdesk_ts',t); }
+    ghVer++; _saveJSON('billdesk_dirty',true); ghBadge(); ghSchedule();
+  }
+};
 function ghBadge(){
   const b=document.getElementById('syncBadge'); if(!b) return;
   if(!ghCfg().token){ b.style.display='none'; return; }
@@ -1955,13 +1955,14 @@ function b64enc(str){ const u=new TextEncoder().encode(str); let s='',i=0; for(;
 const b64dec=b=>new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g,'')),c=>c.charCodeAt(0)));
 function buildBackup(){
   const L=(k,f)=>loadJSON('app_'+k,f);
-  return {app:'BillDesk',v:1,savedAt:new Date().toISOString(),bizProfile:L('bizProfile',''),terms:L('terms',{}),upi:L('upi',{}),bankDetails:L('bankDetails',{}),gst:L('gst',{}),numbering:L('numbering',{}),itc:L('itc',{}),logo:L('logo',''),sign:L('sign',''),clients:getClients(),products:getProducts(),billsLog:getBillsLog()};
+  return {app:'BillDesk',v:2,savedAt:new Date().toISOString(),bizProfile:L('bizProfile',''),terms:L('terms',{}),upi:L('upi',{}),bankDetails:L('bankDetails',{}),gst:L('gst',{}),numbering:L('numbering',{}),itc:L('itc',{}),logo:L('logo',''),sign:L('sign',''),clients:getClients(),products:getProducts(),billsLog:getBillsLog(),ts:loadJSON('billdesk_ts',{}),deleted:loadJSON('billdesk_deleted',{})};
 }
 function applyBackup(d){
   ghApplying=true;
   try{
-    ['bizProfile','terms','upi','bankDetails','gst','numbering','itc','logo','sign'].forEach(k=>{ if(d[k]!==undefined) saveJSON('app_'+k,d[k]); });
+    SETTING_KEYS.forEach(k=>{ if(d[k]!==undefined) saveJSON('app_'+k,d[k]); });
     if(d.clients) setClients(d.clients); if(d.products) setProducts(d.products); if(d.billsLog) setBillsLog(d.billsLog);
+    _saveJSON('billdesk_ts',d.ts||{}); _saveJSON('billdesk_deleted',d.deleted||{});
   } finally { ghApplying=false; }
   loadBizProfileIntoForm(); loadTermsIntoForm(); loadUpiIntoForm(); loadBankDetailsIntoForm(); loadGstIntoForm(); renderNumberingUI();
   DOC_TABS.forEach(x=>{ setLogoUI(x,loadJSON('app_logo','')); setSignUI(x,loadJSON('app_sign','')); });
@@ -1973,12 +1974,27 @@ function dupNumbers(){
   return Object.keys(m).filter(k=>m[k]>1).map(k=>k.split('|')[1]);
 }
 function mergeData(local,remote){
-  const un=(a,b)=>{ const m=new Map(); (b||[]).forEach(x=>m.set(x.id,x)); (a||[]).forEach(x=>m.set(x.id,x)); return [...m.values()]; };
-  const out=Object.assign({},remote,local);
-  ['clients','products','billsLog'].forEach(k=>out[k]=un(local[k],remote[k]));
-  ['terms','upi','bankDetails','gst','numbering','itc'].forEach(k=>out[k]=Object.assign({},remote[k],local[k]));
+  const out=Object.assign({},remote,local), lt=local.ts||{}, rt=remote.ts||{}, ld=local.deleted||{}, rd=remote.deleted||{}, now=Date.now();
+  out.ts={};
+  SETTING_KEYS.forEach(k=>{
+    const a=lt[k]||0, b=rt[k]||0;
+    out[k]=(remote[k]!==undefined && (b>a || local[k]===undefined)) ? remote[k] : local[k];
+    if(a||b) out.ts[k]=Math.max(a,b);
+  });
+  out.deleted={};
+  ['clients','products','billsLog'].forEach(col=>{
+    const dl={}; [rd[col]||{},ld[col]||{}].forEach(o=>Object.keys(o).forEach(id=>{ dl[id]=Math.max(dl[id]||0,o[id]); }));
+    Object.keys(dl).forEach(id=>{ if(now-dl[id]>90*864e5) delete dl[id]; });
+    const m=new Map(); (remote[col]||[]).forEach(x=>m.set(x.id,x));
+    (local[col]||[]).forEach(x=>{ const r=m.get(x.id); if(!r||(x._u||0)>=(r._u||0)) m.set(x.id,x); });
+    out[col]=[...m.values()].filter(x=>!((dl[x.id]||0)>(x._u||0)));
+    out.deleted[col]=dl;
+  });
   return out;
 }
+const ghCanon=o=>JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((r,x)=>(r[x]=v[x],r),{}):v);
+const ghStrip=o=>{ const c=Object.assign({},o); delete c.savedAt; return ghCanon(c); };
+const ghTyping=()=>{ const a=document.activeElement; return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
 async function ghGet(c){
   const q='?ref='+encodeURIComponent(c.branch||'main'), r=await fetch(ghUrl(c)+q,{headers:ghH(c)});
   if(r.status===404) return null;
@@ -1995,26 +2011,42 @@ async function ghPut(c,data,sha){
   if(!r.ok) throw new Error('GitHub '+r.status+' '+(await r.text()).slice(0,100));
   return (await r.json()).content.sha;
 }
-async function ghSync(mode){
-  const c=ghCfg();
+async function ghSync(mode,attempt){
+  attempt=attempt||0; const c=ghCfg(); let retry=false;
   if(!c.token||!c.owner||!c.repo){ if(mode==='manual') ghStatus('Pehle GitHub details Save karo.','err'); return; }
   if(!navigator.onLine){ ghStatus('Offline: data PC mein safe hai, net aate hi sync hoga.'); ghBadge(); return; }
   if(ghBusy) return; ghBusy=true; ghStatus('Sync ho raha hai…');
   try{
     const dirty=loadJSON('billdesk_dirty',false), rem=await ghGet(c), v0=ghVer;
-    let out=buildBackup();
+    let out=buildBackup(), needPush=dirty||!rem;
     if(rem && rem.sha!==c.lastSha){
-      if(mode==='auto'){ ghStatus('⚠ GitHub par naya data mila (dusre device se?). "Sync Now" dabao.','err'); return; }
-      if(!confirm('GitHub par aisa data hai jo is device par nahi hai.\n\nOK = dono ko MERGE karo (bills/clients/products id se jodenge)\nCancel = sync rok do')){ ghStatus('Sync roka gaya.'); return; }
-      out=mergeData(out,rem.data); applyBackup(out);
-      const dn=dupNumbers(); if(dn.length) alert('⚠ Merge ke baad ye numbers do bills mein same hain: '+dn.join(', ')+'\nBills Log mein dekh ke ek bill ka number badlo.');
-    } else if(!dirty && rem){ ghStatus('✓ Sab synced hai.','ok'); return; }
+      if(mode==='auto'&&ghTyping()){ clearTimeout(ghTimer); ghTimer=setTimeout(()=>ghSync('auto'),5000); return; }
+      const merged=mergeData(out,rem.data);
+      if(ghStrip(merged)!==ghStrip(rem.data)) needPush=true;
+      if(ghStrip(merged)!==ghStrip(out)) applyBackup(merged);
+      out=merged;
+      const dn=dupNumbers();
+      if(dn.length){ if(mode==='manual') alert('⚠ Ye numbers do bills mein same hain: '+dn.join(', ')+'\nBills Log mein dekh ke ek bill ka number badlo.'); else ghStatus('⚠ Duplicate numbers: '+dn.join(', '),'err'); }
+    }
+    if(!needPush){
+      _saveJSON('billdesk_sync',Object.assign({},ghCfg(),{lastSha:rem.sha}));
+      if(ghVer===v0) _saveJSON('billdesk_dirty',false);
+      if(!dupNumbers().length) ghStatus('✓ Sab synced hai.','ok'); return;
+    }
     const nsha=await ghPut(c,out,rem?rem.sha:null);
     _saveJSON('billdesk_sync',Object.assign({},ghCfg(),{lastSha:nsha,lastSync:new Date().toISOString()}));
     if(ghVer===v0) _saveJSON('billdesk_dirty',false);
     ghStatus('✓ GitHub par update ho gaya: '+new Date().toLocaleTimeString('en-GB'),'ok');
-  }catch(e){ ghStatus('Sync fail: '+e.message,'err'); }
+  }catch(e){
+    if(/GitHub (409|422)/.test(e.message) && attempt<3){ retry=true; setTimeout(()=>ghSync(mode,attempt+1),1500); }
+    else ghStatus('Sync fail: '+e.message,'err');
+  }
   finally{ ghBusy=false; ghBadge(); }
+}
+function ghFillForm(){
+  const c=ghCfg(), set=(id,v)=>{ document.getElementById(id).value=v||''; };
+  set('ghOwner',c.owner); set('ghRepo',c.repo); set('ghBranch',c.branch||'main'); set('ghPath',c.path||'billdesk-data.json'); set('ghToken',c.token);
+  document.getElementById('ghAuto').checked=c.auto!==false;
 }
 async function ghSave(){
   const v=id=>document.getElementById(id).value.trim();
@@ -2047,7 +2079,9 @@ async function ghRestore(){
   document.getElementById('ghAuto').checked=c.auto!==false; ghBadge();
   window.addEventListener('online',()=>{ ghBadge(); if(loadJSON('billdesk_dirty',false)) ghSync('auto'); });
   window.addEventListener('offline',ghBadge);
-  setInterval(()=>{ if(navigator.onLine && loadJSON('billdesk_dirty',false) && ghCfg().auto!==false) ghSync('auto'); },300000);
+  const ghPull=()=>{ const k=ghCfg(); if(k.token&&k.auto!==false&&navigator.onLine&&!document.hidden&&!ghBusy) ghSync('auto'); };
+  setInterval(ghPull,60000); window.addEventListener('focus',ghPull);
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden) ghPull(); });
   setTimeout(()=>{ const k=ghCfg(); if(k.token && k.auto!==false && navigator.onLine) ghSync('auto'); },3000);
   if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
