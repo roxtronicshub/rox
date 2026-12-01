@@ -1996,12 +1996,12 @@ const ghCanon=o=>JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(
 const ghStrip=o=>{ const c=Object.assign({},o); delete c.savedAt; return ghCanon(c); };
 const ghTyping=()=>{ const a=document.activeElement; return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
 async function ghGet(c){
-  const q='?ref='+encodeURIComponent(c.branch||'main'), r=await fetch(ghUrl(c)+q,{headers:ghH(c)});
+  const q='?ref='+encodeURIComponent(c.branch||'main')+'&_='+Date.now(), r=await fetch(ghUrl(c)+q,{headers:ghH(c),cache:'no-store'});
   if(r.status===404) return null;
   if(!r.ok) throw new Error('GitHub '+r.status+' '+(await r.text()).slice(0,100));
   const j=await r.json(); let txt;
   if(j.content && j.encoding==='base64') txt=b64dec(j.content);
-  else txt=await (await fetch(ghUrl(c)+q,{headers:Object.assign(ghH(c),{Accept:'application/vnd.github.raw+json'})})).text();
+  else txt=await (await fetch(ghUrl(c)+q,{headers:Object.assign(ghH(c),{Accept:'application/vnd.github.raw+json'}),cache:'no-store'})).text();
   return {sha:j.sha,data:JSON.parse(txt)};
 }
 async function ghPut(c,data,sha){
@@ -2038,7 +2038,7 @@ async function ghSync(mode,attempt){
     if(ghVer===v0) _saveJSON('billdesk_dirty',false);
     ghStatus('✓ GitHub par update ho gaya: '+new Date().toLocaleTimeString('en-GB'),'ok');
   }catch(e){
-    if(/GitHub (409|422)/.test(e.message) && attempt<3){ retry=true; setTimeout(()=>ghSync(mode,attempt+1),1500); }
+    if(/GitHub (409|422)/.test(e.message) && attempt<5){ retry=true; setTimeout(()=>ghSync(mode,attempt+1),1000+Math.random()*2000); }
     else ghStatus('Sync fail: '+e.message,'err');
   }
   finally{ ghBusy=false; ghBadge(); }
@@ -2080,7 +2080,7 @@ async function ghRestore(){
   window.addEventListener('online',()=>{ ghBadge(); if(loadJSON('billdesk_dirty',false)) ghSync('auto'); });
   window.addEventListener('offline',ghBadge);
   const ghPull=()=>{ const k=ghCfg(); if(k.token&&k.auto!==false&&navigator.onLine&&!document.hidden&&!ghBusy) ghSync('auto'); };
-  setInterval(ghPull,60000); window.addEventListener('focus',ghPull);
+  setInterval(ghPull,20000); window.addEventListener('focus',ghPull);
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden) ghPull(); });
   setTimeout(()=>{ const k=ghCfg(); if(k.token && k.auto!==false && navigator.onLine) ghSync('auto'); },3000);
   if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(()=>{});
