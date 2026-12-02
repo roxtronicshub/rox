@@ -320,6 +320,8 @@
 .lock-card input{width:100%;padding:12px;font-size:22px;text-align:center;letter-spacing:8px;border:1px solid #cfd8d5;border-radius:8px;margin-bottom:12px}
 .lock-card button{width:100%}#lockMsg{margin-top:10px;font-size:13px;color:#b3261e;min-height:16px}
 @media print{#lockScreen{display:none !important}}
+
+.print-hint{display:none;font-size:12px;color:var(--muted);align-self:center}
 </style>
 </head>
 <body>
@@ -344,8 +346,10 @@
   <span id="syncBadge" class="sync-badge"></span>
   <button class="secondary" onclick="lockApp()" id="lockBtn" style="display:none;">🔒 Lock</button>
   <button class="secondary" onclick="discardLoadedBill(currentTab)" id="newBtn">➕ New Bill</button>
+  <button class="secondary" onclick="openConvModal()" id="convertBtn2" style="display:none;">➡ Convert to Estimate/Quotation</button>
   <button class="secondary" onclick="convertQuoteToInvoice()" id="convertBtn" style="display:none;">➡ Convert to Invoice</button>
   <button class="secondary" onclick="saveCurrentDocToLog()" id="logBtn">💾 Save to Bills Log</button>
+  <span id="printHint" class="print-hint">💾 Print ke liye pehle Save karo</span>
   <button onclick="doPrint()" id="printBtn">Print / Save as PDF</button>
 </div>
 
@@ -750,6 +754,18 @@ Phone: +91 00000 00000</textarea>
   </div>
 </div>
 
+<div id="convModal" class="modal" style="display:none">
+  <div class="modal-card">
+    <h3>Invoice se naya document</h3>
+    <p style="font-size:13px;color:var(--muted);margin:0 0 14px;">Is invoice ke client aur items se kya banana hai? Original invoice Bills Log mein jaisa hai waisa hi rahega.</p>
+    <div class="pm-actions" style="justify-content:flex-start;flex-wrap:wrap;">
+      <button onclick="convertInvoiceToQuote('Estimate')">Estimate</button>
+      <button onclick="convertInvoiceToQuote('Quotation')">Quotation</button>
+      <button class="secondary" onclick="closeConvModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
 <div id="partyModal" class="modal" style="display:none">
   <div class="modal-card">
     <h3>Add New Party</h3>
@@ -1126,6 +1142,7 @@ function calcTotals(doc){
   document.getElementById('totalWords-'+doc).textContent = 'Total in words: ' + numberToWords(t.grand) + ' Rupees Only';
   document.getElementById('sellerGstin-'+doc).textContent = sellerGst().gstin || '';
   updatePaymentBlock(doc, t.grand);
+  updatePrintBtn();
 }
 
 /* ---------- UPI PAYMENT QR (generated fully offline via embedded qrcode library) ---------- */
@@ -1346,6 +1363,7 @@ function saveCurrentDocToLog(){
   if(old) log[log.findIndex(b=>b.id===old.id)] = entry; else log.push(entry);
   setBillsLog(log);
   loadedBillId = entry.id; loadedBillType = type;
+  savedSig[doc] = formSig(doc); updatePrintBtn();
   renderBillsLog(); updateLogButtonLabel();
   alert((old?'Update ho gaya.':'Bills Log mein save ho gaya.')+' Ab Print kar sakte ho. Naye bill ke liye "➕ New Bill" dabao.');
 }
@@ -1935,7 +1953,7 @@ function gstrCsv(){
   const d=new Date(), y0=d.getMonth()>=3?d.getFullYear():d.getFullYear()-1, fy=document.getElementById('gstrFY');
   for(let k=0;k<5;k++) fy.innerHTML+=`<option value="${y0-k}">FY ${y0-k}-${String(y0-k+1).slice(2)}</option>`;
   document.getElementById('gstrMonth').value=todayStr().slice(0,7);
-  const sw=switchTab; switchTab=function(t){ sw(t); if(t==='gstr') renderGstr(); };
+  const sw=switchTab; switchTab=function(t){ sw(t); const c2=document.getElementById('convertBtn2'); if(c2) c2.style.display=t==='invoice'?'inline-block':'none'; if(t==='gstr') renderGstr(); updatePrintBtn(); };
 })();
 
 /* ---------- NUMBERING SERIES ---------- */
@@ -2195,6 +2213,36 @@ async function savePin(){
 function removePin(){ if(!confirm('PIN hata dein?')) return; saveJSON('billdesk_lock',{}); lockUi(); }
 document.addEventListener('visibilitychange',()=>{ if(document.hidden) hiddenAt=Date.now(); else if(lockCfg().hash && hiddenAt && Date.now()-hiddenAt>300000) lockApp(); });
 lockUi(); lockApp();
+
+/* ---------- PRINT ONLY AFTER SAVE + INVOICE -> ESTIMATE/QUOTATION ---------- */
+var savedSig={invoice:null,quote:null};
+function formSig(doc){
+  const g=id=>document.getElementById(id+'-'+doc).value, t=computeDocTotals(doc);
+  return JSON.stringify([g('invNo'),g('invDate'),g('dueDate'),g('poNo'),g('gstin'),g('pos'),g('docTitle'),g('billedBy'),g('billedTo'),g('terms'),t.items,t.discPct,t.extra,t.extraTax]);
+}
+function updatePrintBtn(){
+  const btn=document.getElementById('printBtn'), hint=document.getElementById('printHint'); if(!btn||!hint) return;
+  const ok=!DOC_TABS.includes(currentTab) || savedSig[currentTab]===formSig(currentTab);
+  btn.style.display=ok?'':'none'; hint.style.display=ok?'none':'inline-block';
+}
+['input','change'].forEach(ev=>document.addEventListener(ev,()=>setTimeout(updatePrintBtn,0)));
+(function(){ const vb=viewBillFromLog; viewBillFromLog=function(){ vb.apply(this,arguments); const d=currentTab; if(DOC_TABS.includes(d)){ savedSig[d]=formSig(d); updatePrintBtn(); } }; })();
+function openConvModal(){ document.getElementById('convModal').style.display='flex'; }
+function closeConvModal(){ document.getElementById('convModal').style.display='none'; }
+function convertInvoiceToQuote(title){
+  closeConvModal();
+  document.getElementById('docTitle-quote').value=title;
+  loadedBillId=null; loadedBillType=null; resetDocForm('quote');
+  const q=document.getElementById('billedTo-quote'); q.value=document.getElementById('billedTo-invoice').value; refreshTextBlock(q);
+  ['gstin','pos','poNo','discountPct','extraCharge','extraTax'].forEach(k=>document.getElementById(k+'-quote').value=document.getElementById(k+'-invoice').value);
+  const tb=document.querySelector('#itemsTable-quote tbody'); tb.innerHTML='';
+  document.querySelectorAll('#itemsTable-invoice tbody tr').forEach(r=>{
+    addRow('quote'); const n=tb.lastElementChild;
+    ['itemName','hsn','qty','unit','rate','taxrate'].forEach(c=>n.querySelector('.'+c).value=r.querySelector('.'+c).value);
+  });
+  calcTotals('quote'); switchTab('quote'); updateLogButtonLabel();
+}
+document.getElementById('convertBtn2').style.display=(currentTab==='invoice')?'inline-block':'none';
 
 /* ---------- INIT ---------- */
 DOC_TABS.forEach(d=>{ document.getElementById('invDate-'+d).value = todayStr(); });
