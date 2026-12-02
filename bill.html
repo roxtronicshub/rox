@@ -348,8 +348,7 @@
   <button class="secondary" onclick="discardLoadedBill(currentTab)" id="newBtn">➕ New Bill</button>
   <button class="secondary" onclick="openConvModal()" id="convertBtn2" style="display:none;">➡ Convert to Estimate/Quotation</button>
   <button class="secondary" onclick="convertQuoteToInvoice()" id="convertBtn" style="display:none;">➡ Convert to Invoice</button>
-  <button class="secondary" onclick="saveCurrentDocToLog()" id="logBtn">💾 Save to Bills Log</button>
-  <span id="printHint" class="print-hint">💾 Print ke liye pehle Save karo</span>
+  <button class="secondary" onclick="saveAndPrint()" id="logBtn">💾 Save Bill & Print</button>
   <button onclick="doPrint()" id="printBtn">Print / Save as PDF</button>
 </div>
 
@@ -359,7 +358,7 @@
 <!-- ============ INVOICE SHEET ============ -->
 <div class="sheet active" id="sheet-invoice">
   <div id="editingBillBanner-invoice" style="display:none;background:#eef6f3;border:1px solid var(--accent);color:var(--accent);padding:8px 14px;border-radius:5px;margin-bottom:16px;font-size:13px;justify-content:space-between;align-items:center;">
-    <span>✏ Bills Log se ek bill edit ho raha hai — "Save to Bills Log" ab isi entry ko update karega.</span>
+    <span>✏ Bills Log se ek bill edit ho raha hai — "Save Bill & Print" ab isi entry ko update karega.</span>
     <button class="small secondary" onclick="discardLoadedBill('invoice')">✕ Close (naya bill shuru karein)</button>
   </div>
   <div class="top">
@@ -469,7 +468,7 @@ Phone: +91 00000 00000</textarea>
 <!-- ============ QUOTATION SHEET ============ -->
 <div class="sheet" id="sheet-quote">
   <div id="editingBillBanner-quote" style="display:none;background:#eef6f3;border:1px solid var(--accent);color:var(--accent);padding:8px 14px;border-radius:5px;margin-bottom:16px;font-size:13px;justify-content:space-between;align-items:center;">
-    <span>✏ Bills Log se ek quotation edit ho raha hai — "Save to Bills Log" ab isi entry ko update karega.</span>
+    <span>✏ Bills Log se ek quotation edit ho raha hai — "Save Bill & Print" ab isi entry ko update karega.</span>
     <button class="small secondary" onclick="discardLoadedBill('quote')">✕ Close (naya quotation shuru karein)</button>
   </div>
   <div class="top">
@@ -716,7 +715,7 @@ Phone: +91 00000 00000</textarea>
 
   <h2>Bills Log (Generated Invoices &amp; Quotations)</h2>
   <div class="settings-block">
-    <div class="settings-hint">"Save to Bills Log" button (Invoice/Quotation tab ke upar) dabane par yaha record ban jata hai — line items sahit. "View" se bill wapas usi form mein khul jayega jise edit/reprint/delete kar sakte ho.</div>
+    <div class="settings-hint">"Save Bill & Print" button (Invoice/Quotation tab ke upar) dabane par yaha record ban jata hai — line items sahit. "View" se bill wapas usi form mein khul jayega jise edit/reprint/delete kar sakte ho.</div>
     <div style="display:flex;gap:8px;margin-bottom:10px;">
       <button class="small" id="billsLogTabInvoice" onclick="switchBillsLogTab('Invoice')">Invoice Log</button>
       <button class="small secondary" id="billsLogTabQuote" onclick="switchBillsLogTab('Quotation')">Estimate / Quotation Log</button>
@@ -1347,15 +1346,15 @@ function downloadFile(content, filename, mime){
 function getBillsLog(){ return loadJSON('app_billsLog', []); }
 function setBillsLog(arr){ saveJSON('app_billsLog', arr); }
 
-function saveCurrentDocToLog(){
-  const doc = currentTab; if(!DOC_TABS.includes(doc)) return;
+function saveCurrentDocToLog(thenPrint){
+  const doc = currentTab; if(!DOC_TABS.includes(doc)) return false;
   const g = id => document.getElementById(id+'-'+doc).value;
   const billedToRaw = g('billedTo'), t = computeDocTotals(doc), type = doc==='invoice' ? 'Invoice' : 'Quotation';
   const clientName = billedToRaw.split('\n')[0] || '', docNo = g('invNo');
   const log = getBillsLog();
   const old = (loadedBillId && loadedBillType===type) ? log.find(b=>b.id===loadedBillId) : null;
-  if(old && (old.docNo!==docNo || old.clientName!==clientName) && !confirm(`Ye "${old.docNo}" (${old.clientName}) ko overwrite karega. Continue? Naya bill banana ho to Cancel dabao aur "➕ New Bill" use karo.`)) return;
-  if(!old && log.some(b=>b.type===type && b.docNo===docNo)){ alert(`"${docNo}" number Bills Log mein pehle se hai. Number badlo.`); return; }
+  if(old && (old.docNo!==docNo || old.clientName!==clientName) && !confirm(`Ye "${old.docNo}" (${old.clientName}) ko overwrite karega. Continue? Naya bill banana ho to Cancel dabao aur "➕ New Bill" use karo.`)) return false;
+  if(!old && log.some(b=>b.type===type && b.docNo===docNo)){ alert(`"${docNo}" number Bills Log mein pehle se hai. Number badlo.`); return false; }
   const entry = {id: old?old.id:Date.now(), type, docNo, poNo:g('poNo'), date:g('invDate'), dueDate:g('dueDate'), gstin:g('gstin'), pos:g('pos'), docTitle:g('docTitle'),
     billedBy:g('billedBy'), billedTo:billedToRaw, clientName, terms:g('terms'), subtotal:t.subtotal, discPct:t.discPct, taxableTotal:t.taxableTotal,
     totalTax:t.totalTax, extra:t.extra, extraTax:t.extraTax, roundOff:t.roundOff, grand:t.grand, items:t.items,
@@ -1365,8 +1364,11 @@ function saveCurrentDocToLog(){
   loadedBillId = entry.id; loadedBillType = type;
   savedSig[doc] = formSig(doc); updatePrintBtn();
   renderBillsLog(); updateLogButtonLabel();
-  alert((old?'Update ho gaya.':'Bills Log mein save ho gaya.')+' Ab Print kar sakte ho. Naye bill ke liye "➕ New Bill" dabao.');
+  if(!thenPrint) alert((old?'Update ho gaya.':'Bills Log mein save ho gaya.')+' Naye bill ke liye "➕ New Bill" dabao.');
+  return true;
 }
+
+function saveAndPrint(){ if(saveCurrentDocToLog(true)) doPrint(); }
 
 function deleteBillLogEntry(id){
   setBillsLog(getBillsLog().filter(b=>b.id!==id));
@@ -1458,7 +1460,7 @@ function updateLogButtonLabel(){
   const doc = currentTab;
   const currentType = doc === 'invoice' ? 'Invoice' : (doc === 'quote' ? 'Quotation' : null);
   const isEditing = loadedBillId && loadedBillType === currentType;
-  btn.textContent = isEditing ? '🔄 Update Bill in Log' : '💾 Save to Bills Log';
+  btn.textContent = isEditing ? '🔄 Update Bill & Print' : '💾 Save Bill & Print';
 
   ['invoice','quote'].forEach(d=>{
     const banner = document.getElementById('editingBillBanner-'+d);
@@ -1538,7 +1540,7 @@ function csvEscape(val){
 
 function exportBillsSummaryCSV(){
   const log = getBillsLog();
-  if(!log.length){ alert('Bills Log khali hai — pehle kuch invoice/quotation "Save to Bills Log" karo.'); return; }
+  if(!log.length){ alert('Bills Log khali hai — pehle kuch invoice/quotation "Save Bill & Print" karo.'); return; }
   const header = ['Type','Document No','Date','Client','Subtotal','Discount %','Taxable Amount','Total Tax','Additional Charges','Grand Total'];
   const rows = log.map(b => [
     b.type||'', b.docNo||'', b.date||'', b.clientName||'',
@@ -1551,7 +1553,7 @@ function exportBillsSummaryCSV(){
 
 function exportBillsLineItemsCSV(){
   const log = getBillsLog();
-  if(!log.length){ alert('Bills Log khali hai — pehle kuch invoice/quotation "Save to Bills Log" karo.'); return; }
+  if(!log.length){ alert('Bills Log khali hai — pehle kuch invoice/quotation "Save Bill & Print" karo.'); return; }
   const header = ['Type','Document No','Date','Client','Item Name','HSN/SAC','Qty','Unit','Rate','Amount','Tax %','Tax Amount','Row Total'];
   const rows = [];
   log.forEach(b=>{
@@ -1929,7 +1931,7 @@ function renderGstr(){
   const A=C.flatMap(c=>c.lines.filter(l=>l.rate>0)), w=[];
   if(!g.gstin) w.push('Settings → GST Details mein apna GSTIN daalo.');
   if(!sellerState()) w.push('Seller State code missing hai — sab sales intra-state (CGST+SGST) maani ja rahi hain.');
-  if(!C.length) w.push('Is period mein Bills Log mein koi saved Invoice nahi mila. Invoice banake "Save to Bills Log" karo.');
+  if(!C.length) w.push('Is period mein Bills Log mein koi saved Invoice nahi mila. Invoice banake "Save Bill & Print" karo.');
   const card=(l,v)=>`<div class="gcard">${l}<b>${v}</b></div>`;
   let h=(gstrKind==='GSTR-9'?'':'')+w.map(x=>`<div class="gwarn">⚠ ${escapeHtml(x)}</div>`).join('')
     +`<div class="gcards">${card('Invoices',C.length)}${card('Taxable Value','₹'+gf(gsum(A,'taxable')))}${card('IGST','₹'+gf(gsum(A,'igst')))}${card('CGST','₹'+gf(gsum(A,'cgst')))}${card('SGST','₹'+gf(gsum(A,'sgst')))}${card('Invoice Value','₹'+gf(gsum(C.map(c=>c.b),'grand')))}</div>`;
@@ -2221,9 +2223,9 @@ function formSig(doc){
   return JSON.stringify([g('invNo'),g('invDate'),g('dueDate'),g('poNo'),g('gstin'),g('pos'),g('docTitle'),g('billedBy'),g('billedTo'),g('terms'),t.items,t.discPct,t.extra,t.extraTax]);
 }
 function updatePrintBtn(){
-  const btn=document.getElementById('printBtn'), hint=document.getElementById('printHint'); if(!btn||!hint) return;
+  const btn=document.getElementById('printBtn'); if(!btn) return;
   const ok=!DOC_TABS.includes(currentTab) || savedSig[currentTab]===formSig(currentTab);
-  btn.style.display=ok?'':'none'; hint.style.display=ok?'none':'inline-block';
+  btn.style.display=ok?'':'none';
 }
 ['input','change'].forEach(ev=>document.addEventListener(ev,()=>setTimeout(updatePrintBtn,0)));
 (function(){ const vb=viewBillFromLog; viewBillFromLog=function(){ vb.apply(this,arguments); const d=currentTab; if(DOC_TABS.includes(d)){ savedSig[d]=formSig(d); updatePrintBtn(); } }; })();
