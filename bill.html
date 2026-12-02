@@ -657,6 +657,7 @@ Phone: +91 00000 00000</textarea>
     <button class="small" onclick="ghSave()">Save &amp; Test</button>
     <button class="small secondary" onclick="ghSync('manual')">🔄 Sync Now</button>
     <button class="small secondary" onclick="ghRestore()">⬇ Restore from GitHub</button>
+    <button class="small secondary" onclick="ghLoadImages(true)">🖼 Logo/Sign GitHub se lo</button>
     <div id="ghStatus" class="settings-hint" style="margin-top:8px;"></div>
     <details style="margin-top:6px;font-size:12px;color:var(--muted);line-height:1.6;"><summary>Token kaise banayein?</summary>
       GitHub → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate.<br>
@@ -746,6 +747,22 @@ Phone: +91 00000 00000</textarea>
     <input id="lockPin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" onkeydown="if(event.key==='Enter')unlockApp()">
     <button onclick="unlockApp()">Unlock</button>
     <div id="lockMsg"></div>
+  </div>
+</div>
+
+<div id="partyModal" class="modal" style="display:none">
+  <div class="modal-card">
+    <h3>Add New Party</h3>
+    <label>Party name<input id="pcName"></label>
+    <label>Address<input id="pcAddr"></label>
+    <div class="pm-grid">
+      <label>Phone<input id="pcPhone"></label>
+      <label>GSTIN<input id="pcGstin" maxlength="15" style="text-transform:uppercase"></label>
+    </div>
+    <div class="pm-actions">
+      <button class="secondary" onclick="closePartyModal()">Cancel</button>
+      <button onclick="savePartyModal()">Save &amp; Use</button>
+    </div>
   </div>
 </div>
 
@@ -933,7 +950,7 @@ function renderClients(){
   `).join('') || '<div class="settings-hint">No clients saved yet.</div>';
 
   const optionsHtml = '<option value="">-- Select saved client --</option>' +
-    clients.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+    clients.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('') + '<option value="__new">➕ Add new party…</option>';
   document.querySelectorAll('.party select').forEach(sel=>{ sel.innerHTML = optionsHtml; });
 }
 
@@ -944,6 +961,7 @@ function updateClient(id, field, value){
 }
 
 function fillClient(id, doc){
+  if(id==='__new'){ const sel=document.querySelector('#sheet-'+doc+' .party select'); if(sel) sel.value=''; openPartyModal(doc,''); return; }
   if(!id) return;
   const c = getClients().find(c=>c.id==id);
   if(!c) return;
@@ -1672,35 +1690,46 @@ const acBox=document.createElement('div'); acBox.id='acBox'; document.body.appen
 function docOf(el){ const sh=el.closest('.sheet'); return sh?sh.id.replace('sheet-',''):'invoice'; }
 function acClose(){ acBox.style.display='none'; acActive=-1; }
 function acRender(){
-  const q=acInput.value.trim(), ql=q.toLowerCase(), prods=getProducts();
-  const m=prods.filter(p=>!ql||p.name.toLowerCase().includes(ql))
+  const party=isPartyInput(acInput);
+  if(party && acInput.value.slice(0,acInput.selectionStart).includes('\n')){ acClose(); return; }
+  const q=(party?acInput.value.split('\n')[0]:acInput.value).trim(), ql=q.toLowerCase();
+  if(party && !q){ acClose(); return; }
+  const src=party?getClients():getProducts();
+  const m=src.filter(p=>!ql||p.name.toLowerCase().includes(ql))
     .sort((a,b)=>(b.name.toLowerCase().startsWith(ql)-a.name.toLowerCase().startsWith(ql))).slice(0,8);
-  acItems=m.map(p=>({type:'p',p}));
-  if(q && !prods.some(p=>p.name.toLowerCase()===ql)) acItems.push({type:'new',q});
+  acItems=m.map(p=>({type:party?'c':'p',p}));
+  if(q && !src.some(p=>p.name.toLowerCase()===ql)) acItems.push({type:party?'newc':'new',q});
   if(!acItems.length){ acClose(); return; }
   acBox.innerHTML=acItems.map((it,i)=>it.type==='p'
     ? `<div class="ac-item" data-i="${i}"><span>${escapeHtml(it.p.name)}</span><small>₹${it.p.rate||0} · GST ${it.p.tax||0}%</small></div>`
-    : `<div class="ac-item ac-new" data-i="${i}">➕ Add “${escapeHtml(it.q)}” as new product</div>`).join('');
+    : it.type==='c'
+    ? `<div class="ac-item" data-i="${i}"><span>${escapeHtml(it.p.name)}</span><small>${escapeHtml(it.p.gstin||it.p.phone||'')}</small></div>`
+    : `<div class="ac-item ac-new" data-i="${i}">➕ Add “${escapeHtml(it.q)}” as new ${it.type==='newc'?'party':'product'}</div>`).join('');
   const r=acInput.getBoundingClientRect();
-  acBox.style.cssText=`display:block;left:${r.left}px;top:${r.bottom+2}px;min-width:${Math.max(r.width,300)}px`;
+  acBox.style.cssText=`display:block;left:${r.left}px;top:${party?r.top+40:r.bottom+2}px;min-width:${Math.max(r.width,300)}px`;
   acActive=-1;
 }
 function acPick(i){
   const it=acItems[i]; if(!it||!acInput) return;
   const inp=acInput; acClose();
   if(it.type==='new'){ openProdModal(inp,it.q); return; }
+  if(it.type==='c'){ applyParty(docOf(inp),it.p); return; }
+  if(it.type==='newc'){ openPartyModal(docOf(inp),it.q); return; }
   inp.value=it.p.name; onItemNameChange(inp,docOf(inp));
   const qty=inp.closest('tr').querySelector('.qty'); qty.focus(); qty.select();
 }
 const isItemInput=el=>el&&el.classList&&el.classList.contains('itemName');
+const isPartyInput=el=>!!(el&&el.tagName==='TEXTAREA'&&/^billedTo-/.test(el.id||''));
 document.addEventListener('focusin',e=>{ if(isItemInput(e.target)){ acInput=e.target; acRender(); } });
-document.addEventListener('input',e=>{ if(isItemInput(e.target)){ acInput=e.target; acRender(); } });
+document.addEventListener('input',e=>{ if(isItemInput(e.target)||isPartyInput(e.target)){ acInput=e.target; acRender(); } });
 document.addEventListener('focusout',e=>{ if(e.target===acInput) acClose(); });
 document.addEventListener('mousedown',e=>{
   const it=e.target.closest&&e.target.closest('.ac-item');
   if(it){ e.preventDefault(); acPick(+it.dataset.i); } else if(e.target!==acInput) acClose();
 });
 document.addEventListener('keydown',e=>{
+  const pmod=document.getElementById('partyModal');
+  if(pmod.style.display!=='none'){ if(e.key==='Escape') closePartyModal(); else if(e.key==='Enter') savePartyModal(); return; }
   const modal=document.getElementById('prodModal');
   if(modal.style.display!=='none'){ if(e.key==='Escape') closeProdModal(); else if(e.key==='Enter') saveProdModal(); return; }
   if(e.target!==acInput||acBox.style.display!=='block') return;
@@ -1712,6 +1741,30 @@ document.addEventListener('keydown',e=>{
 });
 window.addEventListener('resize',acClose);
 window.addEventListener('scroll',acClose,true);
+let partyDoc='invoice';
+function applyParty(doc,c){
+  const el=document.getElementById('billedTo-'+doc);
+  el.value=`${c.name}\n${c.address||''}\nPhone: ${c.phone||''}`;
+  document.getElementById('gstin-'+doc).value=c.gstin||'';
+  refreshTextBlock(el); calcTotals(doc);
+}
+function openPartyModal(doc,name){
+  partyDoc=doc; document.getElementById('pcName').value=name||'';
+  ['pcAddr','pcPhone','pcGstin'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('partyModal').style.display='flex';
+  setTimeout(()=>document.getElementById(name?'pcAddr':'pcName').focus(),0);
+}
+function closePartyModal(){ document.getElementById('partyModal').style.display='none'; }
+function savePartyModal(){
+  const g=id=>document.getElementById(id).value.trim(), name=g('pcName');
+  if(!name){ alert('Party ka naam likhein.'); return; }
+  const gst=g('pcGstin').toUpperCase();
+  if(gst && gst.length!==15 && !confirm('GSTIN 15 character ka hona chahiye. Phir bhi save karein?')) return;
+  const cs=getClients();
+  if(cs.some(c=>c.name.toLowerCase()===name.toLowerCase())){ alert('Is naam ki party pehle se saved hai.'); return; }
+  const c={id:Date.now(),name,address:g('pcAddr'),phone:g('pcPhone'),gstin:gst};
+  cs.push(c); setClients(cs); renderClients(); applyParty(partyDoc,c); closePartyModal();
+}
 function openProdModal(inp,name){
   modalInput=inp;
   document.getElementById('pmName').value=name;
@@ -2048,6 +2101,33 @@ function ghFillForm(){
   set('ghOwner',c.owner); set('ghRepo',c.repo); set('ghBranch',c.branch||'main'); set('ghPath',c.path||'billdesk-data.json'); set('ghToken',c.token);
   document.getElementById('ghAuto').checked=c.auto!==false;
 }
+const GH_MIME={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp'};
+async function ghFetchImage(c,name){
+  const url=`${GH}/repos/${c.owner}/${c.repo}/contents/${encodeURIComponent(name)}?ref=${encodeURIComponent(c.branch||'main')}&_=${Date.now()}`;
+  const r=await fetch(url,{headers:Object.assign(ghH(c),{Accept:'application/vnd.github.raw+json'}),cache:'no-store'});
+  if(r.status===404) return null;
+  if(!r.ok) throw new Error('GitHub '+r.status);
+  const bl=await r.blob();
+  if(bl.size>800*1024) throw new Error(name+' bahut badi hai (800 KB se chhoti rakho)');
+  const typed=new Blob([bl],{type:GH_MIME[name.split('.').pop().toLowerCase()]||'image/png'});
+  return await new Promise(res=>{ const f=new FileReader(); f.onload=()=>res(f.result); f.readAsDataURL(typed); });
+}
+async function ghLoadImages(force){
+  const c=ghCfg();
+  if(!c.token||!c.owner||!c.repo){ if(force) ghStatus('Pehle GitHub details Save karo.','err'); return; }
+  if(!navigator.onLine){ if(force) ghStatus('Net chahiye.','err'); return; }
+  const found=[];
+  try{
+    for(const [key,setter,label,names] of [['app_logo',setLogoUI,'logo',['logo.png','logo.jpg','logo.jpeg','logo.webp']],['app_sign',setSignUI,'signature',['signature.png','signature.jpg','signature.jpeg','signature.webp']]]){
+      if(!force && loadJSON(key,'')) continue;
+      for(const n of names){
+        const u=await ghFetchImage(c,n);
+        if(u){ saveJSON(key,u); DOC_TABS.forEach(d=>setter(d,u)); found.push(label); break; }
+      }
+    }
+    if(force) ghStatus(found.length?'✓ Private repo se mila: '+found.join(', '):'Private repo ke root mein logo.png / signature.png nahi mili.',found.length?'ok':'err');
+  }catch(e){ if(force) ghStatus('Image load fail: '+e.message,'err'); }
+}
 async function ghSave(){
   const v=id=>document.getElementById(id).value.trim();
   const c={owner:v('ghOwner'),repo:v('ghRepo'),branch:v('ghBranch')||'main',path:v('ghPath')||'billdesk-data.json',token:v('ghToken'),auto:document.getElementById('ghAuto').checked};
@@ -2060,7 +2140,7 @@ async function ghSave(){
   }catch(e){ ghStatus('Test fail: '+e.message,'err'); return; }
   const old=ghCfg(), same=old.owner===c.owner&&old.repo===c.repo&&old.path===c.path&&old.branch===c.branch;
   _saveJSON('billdesk_sync',Object.assign({},c,{lastSha:same?old.lastSha:''}));
-  ghStatus('Saved ✓','ok'); ghBadge(); ghSync('manual');
+  ghStatus('Saved ✓','ok'); ghBadge(); ghSync('manual'); ghLoadImages(false);
 }
 async function ghRestore(){
   const c=ghCfg();
@@ -2082,21 +2162,11 @@ async function ghRestore(){
   const ghPull=()=>{ const k=ghCfg(); if(k.token&&k.auto!==false&&navigator.onLine&&!document.hidden&&!ghBusy) ghSync('auto'); };
   setInterval(ghPull,20000); window.addEventListener('focus',ghPull);
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden) ghPull(); });
-  setTimeout(()=>{ const k=ghCfg(); if(k.token && k.auto!==false && navigator.onLine) ghSync('auto'); },3000);
+  setTimeout(()=>{ const k=ghCfg(); if(k.token && k.auto!==false && navigator.onLine) ghSync('auto'); ghLoadImages(false); },3000);
   if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
 
 /* ---------- DEFAULT LOGO/SIGNATURE FROM REPO + PIN LOCK ---------- */
-async function loadRepoImage(names,key,setter){
-  if(loadJSON(key,'')||!/^https?:$/.test(location.protocol)) return;
-  for(const n of names){
-    try{
-      const r=await fetch(n,{cache:'no-cache'}); if(!r.ok||!(r.headers.get('content-type')||'').startsWith('image/')) continue;
-      const blob=await r.blob(); const url=await new Promise(res=>{ const f=new FileReader(); f.onload=()=>res(f.result); f.readAsDataURL(blob); });
-      saveJSON(key,url); DOC_TABS.forEach(d=>setter(d,url)); return;
-    }catch(e){}
-  }
-}
 const lockCfg=()=>loadJSON('billdesk_lock',{});
 let lockFails=0, hiddenAt=0;
 async function pinHash(pin,salt){
@@ -2125,8 +2195,6 @@ async function savePin(){
 function removePin(){ if(!confirm('PIN hata dein?')) return; saveJSON('billdesk_lock',{}); lockUi(); }
 document.addEventListener('visibilitychange',()=>{ if(document.hidden) hiddenAt=Date.now(); else if(lockCfg().hash && hiddenAt && Date.now()-hiddenAt>300000) lockApp(); });
 lockUi(); lockApp();
-loadRepoImage(['logo.png','logo.jpg','logo.webp'],'app_logo',setLogoUI);
-loadRepoImage(['signature.png','signature.jpg','signature.webp'],'app_sign',setSignUI);
 
 /* ---------- INIT ---------- */
 DOC_TABS.forEach(d=>{ document.getElementById('invDate-'+d).value = todayStr(); });
