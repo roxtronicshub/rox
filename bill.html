@@ -322,6 +322,8 @@
 @media print{#lockScreen{display:none !important}}
 
 .print-hint{display:none;font-size:12px;color:var(--muted);align-self:center}
+
+#qrBlock-challan{display:none !important}
 </style>
 </head>
 <body>
@@ -335,6 +337,8 @@
   <div class="brand">📄 BillDesk</div>
   <button class="tab-btn active" id="tabBtnInvoice" onclick="switchTab('invoice')">Invoice</button>
   <button class="tab-btn" id="tabBtnQuote" onclick="switchTab('quote')">Quotation</button>
+  <button class="tab-btn" id="tabBtnChallan" onclick="switchTab('challan')">Delivery Challan</button>
+  <button class="tab-btn" id="tabBtnBills" onclick="switchTab('bills')">Bills</button>
   <button class="tab-btn" id="tabBtnClients" onclick="switchTab('clients')">Clients</button>
   <button class="tab-btn" id="tabBtnProducts" onclick="switchTab('products')">Products</button>
   <button class="tab-btn" id="tabBtnGstr" onclick="switchTab('gstr')">GSTR</button>
@@ -347,7 +351,7 @@
   <button class="secondary" onclick="lockApp()" id="lockBtn" style="display:none;">🔒 Lock</button>
   <button class="secondary" onclick="discardLoadedBill(currentTab)" id="newBtn">➕ New Bill</button>
   <button class="secondary" onclick="openConvModal()" id="convertBtn2" style="display:none;">➡ Convert to Estimate/Quotation</button>
-  <button class="secondary" onclick="convertQuoteToInvoice()" id="convertBtn" style="display:none;">➡ Convert to Invoice</button>
+  <button class="secondary" onclick="convertQuoteToInvoice(currentTab)" id="convertBtn" style="display:none;">➡ Convert to Invoice</button>
   <button class="secondary" onclick="saveAndPrint()" id="logBtn">💾 Save Bill & Print</button>
   <button onclick="doPrint()" id="printBtn">Print / Save as PDF</button>
 </div>
@@ -497,6 +501,7 @@ Phone: +91 00000 00000</textarea>
       <div class="party-head"><h3>Quotation From</h3></div>
       <textarea id="billedBy-quote" class="sync-mirror" oninput="refreshTextBlock(this)"></textarea>
       <div class="print-mirror" id="billedBy-quote-print"></div>
+      <div class="print-mirror" id="billedBy-challan-print"></div>
     </div>
     <div class="party">
       <div class="party-head"><h3>Quotation For</h3></div>
@@ -572,6 +577,149 @@ Phone: +91 00000 00000</textarea>
       <button class="sign-remove" id="signRemoveBtn-quote" onclick="removeSignature('quote')">Remove signature</button>
       <div class="line">Authorized Signature</div>
     </div>
+  </div>
+</div>
+
+<!-- ============ DELIVERY CHALLAN SHEET ============ -->
+<div class="sheet" id="sheet-challan">
+  <div id="editingBillBanner-challan" style="display:none;background:#eef6f3;border:1px solid var(--accent);color:var(--accent);padding:8px 14px;border-radius:5px;margin-bottom:16px;font-size:13px;justify-content:space-between;align-items:center;">
+    <span>✏ Bills Log se ek challan edit ho raha hai — "Update Challan & Print" ab isi entry ko update karega.</span>
+    <button class="small secondary" onclick="discardLoadedBill('challan')">✕ Close (naya challan shuru karein)</button>
+  </div>
+  <div class="top">
+    <div>
+      <div class="logo-box" id="logoBox-challan">
+        <span class="hint">Click to<br>add logo<br>(optional)</span>
+        <input type="file" accept="image/*" onchange="loadLogo(this,'challan')">
+      </div>
+      <button class="logo-remove" id="logoRemoveBtn-challan" onclick="removeLogo('challan')">Remove logo</button>
+      <h1>DELIVERY CHALLAN</h1>
+    </div>
+    <div class="meta">
+      <div>Challan No: <input id="invNo-challan" value="DC-001"></div>
+      <div>PO Number: <input id="poNo-challan" value=""></div>
+      <div>Client GSTIN: <input id="gstin-challan" value=""></div>
+      <div>Place of Supply (code): <input id="pos-challan" value="" placeholder="e.g. 23"></div>
+      <div>Seller GSTIN: <span id="sellerGstin-challan"></span></div>
+      <div>Document Title: <select id="docTitle-challan" onchange="onTitleChange('challan')"><option>Delivery Challan</option></select></div>
+      <div>Challan Date: <input id="invDate-challan" type="date"></div>
+      <div>Expected Delivery: <input id="dueDate-challan" type="date"></div>
+      <div>Reason: <select id="dcReason"><option>Supply of goods</option><option>Job work</option><option>Supply on approval</option><option>Goods return</option><option>Sample / Exhibition</option><option>Other</option></select></div>
+      <div>Vehicle No: <input id="dcVehicle"></div>
+      <div>Transporter: <input id="dcTransporter"></div>
+      <div>LR / Docket No: <input id="dcLR"></div>
+      <div>E-way Bill No: <input id="dcEway"></div>
+      <div>Mode: <select id="dcMode"><option>Road</option><option>Rail</option><option>Air</option><option>Ship</option><option>Courier</option><option>By hand</option></select></div>
+      <div>Dispatch From: <input id="dcFrom"></div>
+      <div>Prices on print: <select id="dcShowPrice"><option value="1">Dikhao</option><option value="0">Chhupao (sirf qty)</option></select></div>
+    </div>
+  </div>
+
+  <div class="parties">
+    <div class="party">
+      <div class="party-head"><h3>Consignor (From)</h3></div>
+      <textarea id="billedBy-challan" class="sync-mirror" oninput="refreshTextBlock(this)"></textarea>
+      <div class="print-mirror" id="billedBy-challan-print"></div>
+      <div class="print-mirror" id="billedBy-challan-print"></div>
+    </div>
+    <div class="party">
+      <div class="party-head"><h3>Consignee (Deliver To)</h3></div>
+      <select onchange="fillClient(this.value,'challan')">
+        <option value="">-- Select saved client --</option>
+      </select>
+      <textarea id="billedTo-challan" class="sync-mirror" oninput="refreshTextBlock(this)">Client Name
+Client Address
+Phone: +91 00000 00000</textarea>
+      <div class="print-mirror" id="billedTo-challan-print"></div>
+    </div>
+  </div>
+
+  <div class="table-wrap"><table id="itemsTable-challan">
+    <thead>
+      <tr>
+        <th>Item</th>
+        <th class="hsn-col">HSN/SAC</th>
+        <th class="qty-col">Qty</th>
+        <th class="unit-col">Unit</th>
+        <th class="rate-col">Rate (₹)</th>
+        <th class="amt-col">Amount (₹)</th>
+        <th class="taxrate-col">Tax %</th>
+        <th class="amt-col">Tax (₹)</th>
+        <th class="amt-col">Total (₹)</th>
+        <th class="row-actions"></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><input class="itemName" value="Sample Item" onchange="onItemNameChange(this,'challan')"></td>
+        <td><input class="hsn" value=""></td>
+        <td class="num"><input class="qty" type="number" value="1" oninput="calcRow(this,'challan')"></td>
+        <td><input class="unit" value="pcs"></td>
+        <td class="num"><input class="rate" type="number" value="0" oninput="calcRow(this,'challan')"></td>
+        <td class="num"><input class="amount" readonly value="0.00"></td>
+        <td class="num"><input class="taxrate" type="number" value="0" oninput="calcRow(this,'challan')"></td>
+        <td class="num"><input class="taxamt" readonly value="0.00"></td>
+        <td class="num"><input class="rowtotal" readonly value="0.00"></td>
+        <td class="row-actions"><button onclick="removeRow(this,'challan')">✕</button></td>
+      </tr>
+    </tbody>
+  </table></div>
+
+  <div class="add-row">
+    <button onclick="addRow('challan')">+ Add Line Item</button>
+  </div>
+
+  <div class="totals">
+    <div>Subtotal <span id="subtotal-challan">₹0.00</span></div>
+    <div>Discount (%) <input id="discountPct-challan" type="number" value="0" oninput="calcTotals('challan')"></div>
+    <div>Total Taxable Amount <span id="taxableAmt-challan">₹0.00</span></div>
+    <div id="taxBreakdown-challan"></div>
+    <div>Additional Charges (₹) <input id="extraCharge-challan" type="number" value="0" oninput="calcTotals('challan')"></div>
+    <div>Charges GST % <input id="extraTax-challan" type="number" value="0" oninput="calcTotals('challan')"></div>
+    <div class="grand">Total <span id="grandTotal-challan">₹0.00</span></div>
+  </div>
+
+  <div class="words" id="totalWords-challan">Total in words: Zero Rupees Only</div>
+
+  <div class="footer">
+    <div class="field">
+      <h3>Terms & Conditions</h3>
+      <textarea id="terms-challan" class="sync-mirror" oninput="refreshTextBlock(this)"></textarea>
+      <div class="print-mirror" id="terms-challan-print"></div>
+    </div>
+    <div class="qr-block" id="qrBlock-challan" style="display:none;"></div>
+    <div class="sign">
+      <div class="sign-box" id="signBox-challan">
+        <span class="hint">Click to add<br>signature (optional)</span>
+        <input type="file" accept="image/*" onchange="loadSignature(this,'challan')">
+      </div>
+      <button class="sign-remove" id="signRemoveBtn-challan" onclick="removeSignature('challan')">Remove signature</button>
+      <div class="line">Authorized Signature</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ BILLS SHEET ============ -->
+<div class="sheet" id="sheet-bills">
+  <h1 style="margin-bottom:6px;">Saved Bills</h1>
+  <div class="settings-block">
+    <div class="settings-row" style="flex-wrap:wrap;align-items:center;gap:8px;">
+      <select id="billsStatusFilter" onchange="renderBillsLog()" style="flex:0 0 150px;padding:8px;border:1px solid var(--line);border-radius:6px;"><option value="All">All payments</option><option>Unpaid</option><option>Partial</option><option>Paid</option></select>
+      <input type="date" id="billsFrom" onchange="renderBillsLog()" title="From date" style="flex:1 1 150px;">
+      <input type="date" id="billsTo" onchange="renderBillsLog()" title="To date" style="flex:1 1 150px;">
+      <button class="small secondary" onclick="clearBillsFilters()">Reset filters</button>
+    </div>
+    <div class="settings-hint">"Save Bill & Print" button (Invoice/Quotation tab ke upar) dabane par yaha record ban jata hai — line items sahit. "View" se bill wapas usi form mein khul jayega jise edit/reprint/delete kar sakte ho.</div>
+    <div style="display:flex;gap:8px;margin-bottom:10px;">
+      <button class="small" id="billsLogTabInvoice" onclick="switchBillsLogTab('Invoice')">Invoice Log</button>
+      <button class="small secondary" id="billsLogTabQuote" onclick="switchBillsLogTab('Quotation')">Estimate / Quotation Log</button>
+    <button class="small secondary" id="billsLogTabChallan" onclick="switchBillsLogTab('Challan')">Delivery Challan Log</button>
+    </div>
+    <input type="text" id="billsLogSearch" placeholder="Client, bill number, PO number ya GSTIN se search…" oninput="renderBillsLog()" style="width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:4px;margin-bottom:10px;font-size:13px;">
+    <button class="small" onclick="exportBillsSummaryCSV()">⬇ Export Bills Summary (CSV)</button>
+    <button class="small" onclick="exportBillsLineItemsCSV()">⬇ Export Line Items (CSV)</button>
+    <button class="small danger" onclick="clearBillsLog()">Clear Log</button>
+    <div id="billsLogUI" style="margin-top:12px;"></div>
   </div>
 </div>
 
@@ -713,19 +861,6 @@ Phone: +91 00000 00000</textarea>
     <span class="saved-msg" id="savedMsgImport">Imported ✓</span>
   </div>
 
-  <h2>Bills Log (Generated Invoices &amp; Quotations)</h2>
-  <div class="settings-block">
-    <div class="settings-hint">"Save Bill & Print" button (Invoice/Quotation tab ke upar) dabane par yaha record ban jata hai — line items sahit. "View" se bill wapas usi form mein khul jayega jise edit/reprint/delete kar sakte ho.</div>
-    <div style="display:flex;gap:8px;margin-bottom:10px;">
-      <button class="small" id="billsLogTabInvoice" onclick="switchBillsLogTab('Invoice')">Invoice Log</button>
-      <button class="small secondary" id="billsLogTabQuote" onclick="switchBillsLogTab('Quotation')">Estimate / Quotation Log</button>
-    </div>
-    <input type="text" id="billsLogSearch" placeholder="Client naam ya bill/quotation number se search karein..." oninput="renderBillsLog()" style="width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:4px;margin-bottom:10px;font-size:13px;">
-    <button class="small" onclick="exportBillsSummaryCSV()">⬇ Export Bills Summary (CSV)</button>
-    <button class="small" onclick="exportBillsLineItemsCSV()">⬇ Export Line Items (CSV)</button>
-    <button class="small danger" onclick="clearBillsLog()">Clear Log</button>
-    <div id="billsLogUI" style="margin-top:12px;"></div>
-  </div>
 </div>
 <!-- ============ GSTR SHEET ============ -->
 <div class="sheet" id="sheet-gstr">
@@ -805,7 +940,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
 <script>
 let currentTab = 'invoice';
-const DOC_TABS = ['invoice','quote'];
+const DOC_TABS = ['invoice','quote','challan'];
+const DOC_TYPE = {invoice:'Invoice', quote:'Quotation', challan:'Challan'};
+const typeToDoc = t => ({Invoice:'invoice', Quotation:'quote', Challan:'challan'})[t] || 'quote';
 let loadedBillId = null;      // id of the bill currently loaded from Bills Log for viewing/editing (null = fresh doc)
 let loadedBillType = null;    // 'Invoice' or 'Quotation' — must match current tab for "update" behavior
 let billsLogFilterType = 'Invoice'; // which sub-tab of the Bills Log is showing
@@ -813,14 +950,14 @@ let billsLogFilterType = 'Invoice'; // which sub-tab of the Bills Log is showing
 /* ---------- TAB SWITCHING ---------- */
 function switchTab(tab){
   currentTab = tab;
-  ['invoice','quote','clients','products','gstr','settings'].forEach(t=>{
+  ['invoice','quote','challan','bills','clients','products','gstr','settings'].forEach(t=>{
     document.getElementById('sheet-'+t).classList.toggle('active', t===tab);
     document.getElementById('tabBtn'+t.charAt(0).toUpperCase()+t.slice(1)).classList.toggle('active', t===tab);
   });
   const isDoc = DOC_TABS.includes(tab);
   document.getElementById('logBtn').style.display = isDoc ? 'inline-block' : 'none';
   document.getElementById('newBtn').style.display = isDoc ? 'inline-block' : 'none';
-  document.getElementById('convertBtn').style.display = tab==='quote' ? 'inline-block' : 'none';
+  document.getElementById('convertBtn').style.display = (tab==='quote'||tab==='challan') ? 'inline-block' : 'none';
 
   // Textareas inside a display:none sheet can't be measured (scrollHeight
   // reads 0), so whichever sheet just became visible needs its textarea
@@ -887,8 +1024,10 @@ function saveBizProfile(){
   saveJSON('app_bizProfile', text);
   document.getElementById('billedBy-invoice').value = text;
   document.getElementById('billedBy-quote').value = text;
+  document.getElementById('billedBy-challan').value = text;
   refreshTextBlock(document.getElementById('billedBy-invoice'));
   refreshTextBlock(document.getElementById('billedBy-quote'));
+  refreshTextBlock(document.getElementById('billedBy-challan'));
   flashSaved('savedMsgBiz');
 }
 function loadBizProfileIntoForm(){
@@ -896,8 +1035,10 @@ function loadBizProfileIntoForm(){
   document.getElementById('settingsBizDetails').value = text;
   document.getElementById('billedBy-invoice').value = text;
   document.getElementById('billedBy-quote').value = text;
+  document.getElementById('billedBy-challan').value = text;
   refreshTextBlock(document.getElementById('billedBy-invoice'));
   refreshTextBlock(document.getElementById('billedBy-quote'));
+  refreshTextBlock(document.getElementById('billedBy-challan'));
 }
 
 /* ---------- TERMS ---------- */
@@ -1151,7 +1292,7 @@ function saveUpiSettings(){
   saveJSON('app_upi', {upiId, payeeName});
   flashSaved('savedMsgUpi');
   calcTotals('invoice');
-  calcTotals('quote');
+  calcTotals('quote'); calcTotals('challan');
 }
 
 function loadUpiIntoForm(){
@@ -1171,7 +1312,7 @@ function saveBankDetails(){
   saveJSON('app_bankDetails', bd);
   flashSaved('savedMsgBank');
   calcTotals('invoice');
-  calcTotals('quote');
+  calcTotals('quote'); calcTotals('challan');
 }
 
 function loadBankDetailsIntoForm(){
@@ -1349,13 +1490,13 @@ function setBillsLog(arr){ saveJSON('app_billsLog', arr); }
 function saveCurrentDocToLog(thenPrint){
   const doc = currentTab; if(!DOC_TABS.includes(doc)) return false;
   const g = id => document.getElementById(id+'-'+doc).value;
-  const billedToRaw = g('billedTo'), t = computeDocTotals(doc), type = doc==='invoice' ? 'Invoice' : 'Quotation';
+  const billedToRaw = g('billedTo'), t = computeDocTotals(doc), type = DOC_TYPE[doc];
   const clientName = billedToRaw.split('\n')[0] || '', docNo = g('invNo');
   const log = getBillsLog();
   const old = (loadedBillId && loadedBillType===type) ? log.find(b=>b.id===loadedBillId) : null;
   if(old && (old.docNo!==docNo || old.clientName!==clientName) && !confirm(`Ye "${old.docNo}" (${old.clientName}) ko overwrite karega. Continue? Naya bill banana ho to Cancel dabao aur "➕ New Bill" use karo.`)) return false;
   if(!old && log.some(b=>b.type===type && b.docNo===docNo)){ alert(`"${docNo}" number Bills Log mein pehle se hai. Number badlo.`); return false; }
-  const entry = {id: old?old.id:Date.now(), type, docNo, poNo:g('poNo'), date:g('invDate'), dueDate:g('dueDate'), gstin:g('gstin'), pos:g('pos'), docTitle:g('docTitle'),
+  const entry = {id: old?old.id:Date.now(), type, docNo, poNo:g('poNo'), date:g('invDate'), dueDate:g('dueDate'), gstin:g('gstin'), pos:g('pos'), docTitle:g('docTitle'), dc: doc==='challan'?dcGet():undefined,
     billedBy:g('billedBy'), billedTo:billedToRaw, clientName, terms:g('terms'), subtotal:t.subtotal, discPct:t.discPct, taxableTotal:t.taxableTotal,
     totalTax:t.totalTax, extra:t.extra, extraTax:t.extraTax, roundOff:t.roundOff, grand:t.grand, items:t.items,
     payStatus: old?old.payStatus:'Unpaid', paid: old?old.paid:0};
@@ -1390,61 +1531,13 @@ function switchBillsLogTab(type){
   renderBillsLog();
 }
 
-function renderBillsLog(){
-  const log = getBillsLog();
-  const el = document.getElementById('billsLogUI');
-  const searchEl = document.getElementById('billsLogSearch');
-  const search = (searchEl ? searchEl.value : '').trim().toLowerCase();
 
-  const filtered = log.filter(b=>{
-    if((b.type || '') !== billsLogFilterType) return false;
-    if(!search) return true;
-    const docNo = (b.docNo || '').toLowerCase();
-    const client = (b.clientName || '').toLowerCase();
-    return docNo.includes(search) || client.includes(search);
-  });
-
-  if(!filtered.length){
-    el.innerHTML = '<div class="settings-hint">Koi matching ' + (billsLogFilterType === 'Invoice' ? 'invoice' : 'estimate/quotation') + ' nahi mila.</div>';
-    return;
-  }
-
-  const dn=dupNumbers(), dupWarn=dn.length?`<div class="gwarn">⚠ Duplicate number: ${dn.map(escapeHtml).join(', ')} — ek se zyada bill mein same number hai. Bill kholke (View) number badlo aur Update karo.</div>`:'';
-  const dueTotal = filtered.reduce((s,b)=>s+(b.type==='Invoice'?Math.max(0,(b.grand||0)-(b.paid||0)):0),0);
-  let rows = filtered.slice().reverse().map(b => {
-    const itemCount = (b.items || []).length;
-    const grand = (typeof b.grand === 'number') ? b.grand : (parseFloat(b.total) || 0);
-    return `
-    <div class="settings-list-item">
-      <span style="flex:1;">${escapeHtml(b.docNo || '')}</span>
-      <span style="flex:1;">${escapeHtml(b.date || '')}</span>
-      <span style="flex:2;">${escapeHtml(b.clientName || '')}</span>
-      <span style="flex:1;">${itemCount} item(s)</span>
-      <span style="flex:1;">₹${grand.toFixed(2)}</span>${b.type==='Invoice'?`<select onchange="setPayStatus(${b.id},this.value)" style="font-size:12px;">${['Unpaid','Partial','Paid'].map(s=>`<option${(b.payStatus||'Unpaid')===s?' selected':''}>${s}</option>`).join('')}</select><span style="flex:1;font-size:12px;">Due ₹${Math.max(0,grand-(b.paid||0)).toFixed(2)}</span>`:''}
-      <button class="small" onclick="viewBillFromLog(${b.id})">View</button>
-      <button class="small danger" onclick="deleteBillLogEntry(${b.id})">✕</button>
-    </div>
-  `;
-  }).join('');
-  el.innerHTML = `
-    <div class="settings-list-item" style="font-weight:600;">
-      <span style="flex:1;">No.</span>
-      <span style="flex:1;">Date</span>
-      <span style="flex:2;">Client</span>
-      <span style="flex:1;">Items</span>
-      <span style="flex:1;">Total</span>
-      <span style="width:56px;"></span>
-      <span style="width:30px;"></span>
-    </div>
-    ${dupWarn}${rows}
-    <div style="margin-top:10px;font-weight:600;">${billsLogFilterType==='Invoice'?'Total Outstanding: ₹'+dueTotal.toFixed(2):''}</div>
-  `;
-}
 
 /* ---------- VIEW / MODIFY a bill loaded from the log ---------- */
 function resetDocForm(doc){
     ['poNo','dueDate','gstin','pos'].forEach(k=>document.getElementById(k+'-'+doc).value='');
   document.getElementById('invDate-'+doc).value = todayStr();
+  if(doc==='challan') dcClear();
   setAutoNo(doc);
   const b = document.getElementById('billedTo-'+doc); b.value = 'Client Name\nClient Address\nPhone: +91 00000 00000'; refreshTextBlock(b);
   const t = loadJSON('app_terms', {invoice:'', quote:''});
@@ -1458,14 +1551,15 @@ function updateLogButtonLabel(){
   const btn = document.getElementById('logBtn');
   if(!btn) return;
   const doc = currentTab;
-  const currentType = doc === 'invoice' ? 'Invoice' : (doc === 'quote' ? 'Quotation' : null);
+  const currentType = DOC_TYPE[doc] || null;
   const isEditing = loadedBillId && loadedBillType === currentType;
-  btn.textContent = isEditing ? '🔄 Update Bill & Print' : '💾 Save Bill & Print';
+  const noun = doc==='challan' ? 'Challan' : 'Bill';
+  btn.textContent = isEditing ? '🔄 Update '+noun+' & Print' : '💾 Save '+noun+' & Print';
 
-  ['invoice','quote'].forEach(d=>{
+  DOC_TABS.forEach(d=>{
     const banner = document.getElementById('editingBillBanner-'+d);
     if(!banner) return;
-    const dType = d === 'invoice' ? 'Invoice' : 'Quotation';
+    const dType = DOC_TYPE[d];
     banner.style.display = (loadedBillId && loadedBillType === dType) ? 'flex' : 'none';
   });
 }
@@ -1480,7 +1574,7 @@ function discardLoadedBill(doc){
 function viewBillFromLog(id){
   const bill = getBillsLog().find(b=>b.id===id);
   if(!bill) return;
-  const doc = bill.type === 'Invoice' ? 'invoice' : 'quote';
+  const doc = typeToDoc(bill.type);
 
   document.getElementById('invNo-'+doc).value = bill.docNo || '';
   document.getElementById('poNo-'+doc).value = bill.poNo || '';
@@ -1489,6 +1583,7 @@ function viewBillFromLog(id){
   document.getElementById('gstin-'+doc).value = bill.gstin || '';
   document.getElementById('pos-'+doc).value = bill.pos || '';
   if(bill.docTitle) document.getElementById('docTitle-'+doc).value = bill.docTitle;
+  if(doc==='challan') dcSet(bill.dc||{});
 
   if(bill.billedBy !== undefined){
     const billedByEl = document.getElementById('billedBy-'+doc);
@@ -1574,7 +1669,7 @@ function num(v){ return Math.max(0, parseFloat(v)||0); }
 function todayStr(){ const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
 function nextDocNo(doc){ return nextNoFor(seriesKey(doc), document.getElementById('invDate-'+doc).value); }
 function onTitleChange(doc){
-  const el=document.getElementById('invNo-'+doc), type=doc==='invoice'?'Invoice':'Quotation';
+  const el=document.getElementById('invNo-'+doc), type=DOC_TYPE[doc];
   if(loadedBillId && loadedBillType===type) return;
   if(!el.value || el.value===el.dataset.auto) setAutoNo(doc);
 }
@@ -1586,7 +1681,7 @@ function isInterState(doc){
 }
 function saveGst(){
   saveJSON('app_gst',{gstin:document.getElementById('settingsGstin').value.trim().toUpperCase(), state:document.getElementById('settingsStateCode').value.trim()});
-  flashSaved('savedMsgGst'); calcTotals('invoice'); calcTotals('quote');
+  flashSaved('savedMsgGst'); calcTotals('invoice'); calcTotals('quote'); calcTotals('challan');
 }
 function loadGstIntoForm(){ const g=sellerGst(); document.getElementById('settingsGstin').value=g.gstin||''; document.getElementById('settingsStateCode').value=g.state||''; }
 function setLogoUI(doc,src){
@@ -1623,6 +1718,7 @@ function convertQuoteToInvoice(){
 /* ---------- PRINT SHEET (exact bill format) ---------- */
 const STATES={'01':'Jammu & Kashmir','02':'Himachal Pradesh','03':'Punjab','04':'Chandigarh','05':'Uttarakhand','06':'Haryana','07':'Delhi','08':'Rajasthan','09':'Uttar Pradesh','10':'Bihar','11':'Sikkim','12':'Arunachal Pradesh','13':'Nagaland','14':'Manipur','15':'Mizoram','16':'Tripura','17':'Meghalaya','18':'Assam','19':'West Bengal','20':'Jharkhand','21':'Odisha','22':'Chhattisgarh','23':'Madhya Pradesh','24':'Gujarat','26':'Dadra & Nagar Haveli and Daman & Diu','27':'Maharashtra','29':'Karnataka','30':'Goa','31':'Lakshadweep','32':'Kerala','33':'Tamil Nadu','34':'Puducherry','35':'Andaman & Nicobar','36':'Telangana','37':'Andhra Pradesh','38':'Ladakh'};
 function buildPrintSheet(doc){
+  if(doc==='challan') return buildChallanSheet(doc);
   const t=computeDocTotals(doc), est=doc==='quote', v=id=>document.getElementById(id+'-'+doc).value;
   const nl=x=>escapeHtml(x).replace(/\n/g,'<br>'), M='₹ ', f2=n=>n.toFixed(2);
   const gs=sellerGst(), bank=loadJSON('app_bankDetails',{}), upi=loadJSON('app_upi',{upiId:'',payeeName:''});
@@ -1955,21 +2051,21 @@ function gstrCsv(){
   const d=new Date(), y0=d.getMonth()>=3?d.getFullYear():d.getFullYear()-1, fy=document.getElementById('gstrFY');
   for(let k=0;k<5;k++) fy.innerHTML+=`<option value="${y0-k}">FY ${y0-k}-${String(y0-k+1).slice(2)}</option>`;
   document.getElementById('gstrMonth').value=todayStr().slice(0,7);
-  const sw=switchTab; switchTab=function(t){ sw(t); const c2=document.getElementById('convertBtn2'); if(c2) c2.style.display=t==='invoice'?'inline-block':'none'; if(t==='gstr') renderGstr(); updatePrintBtn(); };
+  const sw=switchTab; switchTab=function(t){ sw(t); const c2=document.getElementById('convertBtn2'); if(c2) c2.style.display=t==='invoice'?'inline-block':'none'; if(t==='gstr') renderGstr(); if(t==='bills') renderBillsLog(); updatePrintBtn(); };
 })();
 
 /* ---------- NUMBERING SERIES ---------- */
-const NUM_LABELS={invoice:'Invoice',estimate:'Estimate',quotation:'Quotation'};
-const NUM_DEF={invoice:'INV',estimate:'EST',quotation:'QUO'};
+const NUM_LABELS={invoice:'Invoice',estimate:'Estimate',quotation:'Quotation',challan:'Delivery Challan'};
+const NUM_DEF={invoice:'INV',estimate:'EST',quotation:'QUO',challan:'DC'};
 const NUM_FMTS=[['fy','PREFIX/26-27/001'],['fymm','PREFIX/26-27/12/001'],['ymm','PREFIX/2026/12/001'],['ym','PREFIX-202612-001'],['fyd','PREFIX/26-27-001'],['plain','PREFIX-001']];
 function numCfg(k){ return Object.assign({prefix:NUM_DEF[k],fmt:'fy',pad:3,start:1},(loadJSON('app_numbering',{})[k])||{}); }
-function seriesKey(doc){ const t=document.getElementById('docTitle-'+doc).value; return doc==='invoice'?'invoice':(t==='Quotation'?'quotation':'estimate'); }
+function seriesKey(doc){ const t=document.getElementById('docTitle-'+doc).value; return doc==='invoice'?'invoice':doc==='challan'?'challan':(t==='Quotation'?'quotation':'estimate'); }
 function numPrefix(c,d){
   const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), st=(d.getMonth()>=3?y:y-1)%100, fy=st+'-'+String((st+1)%100).padStart(2,'0'), p=c.prefix;
   return ({fy:`${p}/${fy}/`,fymm:`${p}/${fy}/${m}/`,ymm:`${p}/${y}/${m}/`,ym:`${p}-${y}${m}-`,fyd:`${p}/${fy}-`,plain:`${p}-`})[c.fmt]||`${p}/${fy}/`;
 }
 function nextNoFor(k,dateStr,cfg){
-  const c=cfg||numCfg(k), type=k==='invoice'?'Invoice':'Quotation', d=dateStr?new Date(dateStr+'T00:00:00'):new Date();
+  const c=cfg||numCfg(k), type=k==='invoice'?'Invoice':k==='challan'?'Challan':'Quotation', d=dateStr?new Date(dateStr+'T00:00:00'):new Date();
   const p=numPrefix(c,d); let max=0;
   getBillsLog().forEach(b=>{ if(b.type===type && (b.docNo||'').startsWith(p)){ const r=b.docNo.slice(p.length); if(/^\d+$/.test(r)) max=Math.max(max,+r); } });
   return p+String(Math.max(max+1,+c.start||1)).padStart(+c.pad||3,'0');
@@ -1988,7 +2084,7 @@ function renderNumberingUI(){
 }
 function saveNumbering(){
   const all={}; document.querySelectorAll('#numberingUI .num-row').forEach(r=>all[r.dataset.k]=numCfgFromRow(r));
-  saveJSON('app_numbering',all); flashSaved('savedMsgNum'); renderNumberingUI(); ['invoice','quote'].forEach(onTitleChange);
+  saveJSON('app_numbering',all); flashSaved('savedMsgNum'); renderNumberingUI(); DOC_TABS.forEach(onTitleChange);
 }
 renderNumberingUI();
 
@@ -2039,8 +2135,8 @@ function applyBackup(d){
   } finally { ghApplying=false; }
   loadBizProfileIntoForm(); loadTermsIntoForm(); loadUpiIntoForm(); loadBankDetailsIntoForm(); loadGstIntoForm(); renderNumberingUI();
   DOC_TABS.forEach(x=>{ setLogoUI(x,loadJSON('app_logo','')); setSignUI(x,loadJSON('app_sign','')); });
-  renderClients(); renderProducts(); renderBillsLog(); calcTotals('invoice'); calcTotals('quote');
-  ['invoice','quote'].forEach(onTitleChange);
+  renderClients(); renderProducts(); renderBillsLog(); calcTotals('invoice'); calcTotals('quote'); calcTotals('challan');
+  DOC_TABS.forEach(onTitleChange);
 }
 function dupNumbers(){
   const m={}; getBillsLog().forEach(b=>{ const k=b.type+'|'+b.docNo; m[k]=(m[k]||0)+1; });
@@ -2220,7 +2316,7 @@ lockUi(); lockApp();
 var savedSig={invoice:null,quote:null};
 function formSig(doc){
   const g=id=>document.getElementById(id+'-'+doc).value, t=computeDocTotals(doc);
-  return JSON.stringify([g('invNo'),g('invDate'),g('dueDate'),g('poNo'),g('gstin'),g('pos'),g('docTitle'),g('billedBy'),g('billedTo'),g('terms'),t.items,t.discPct,t.extra,t.extraTax]);
+  return JSON.stringify([g('invNo'),g('invDate'),g('dueDate'),g('poNo'),g('gstin'),g('pos'),g('docTitle'),g('billedBy'),g('billedTo'),g('terms'),t.items,t.discPct,t.extra,t.extraTax,doc==='challan'?dcGet():null]);
 }
 function updatePrintBtn(){
   const btn=document.getElementById('printBtn'); if(!btn) return;
@@ -2242,9 +2338,134 @@ function convertInvoiceToQuote(title){
     addRow('quote'); const n=tb.lastElementChild;
     ['itemName','hsn','qty','unit','rate','taxrate'].forEach(c=>n.querySelector('.'+c).value=r.querySelector('.'+c).value);
   });
-  calcTotals('quote'); switchTab('quote'); updateLogButtonLabel();
+  calcTotals('quote'); calcTotals('challan'); switchTab('quote'); updateLogButtonLabel();
 }
 document.getElementById('convertBtn2').style.display=(currentTab==='invoice')?'inline-block':'none';
+
+/* ---------- BILLS TAB + DELIVERY CHALLAN ---------- */
+function clearBillsFilters(){
+  ['billsLogSearch','billsFrom','billsTo'].forEach(id=>{ const e=document.getElementById(id); if(e) e.value=''; });
+  const sf=document.getElementById('billsStatusFilter'); if(sf) sf.value='All';
+  renderBillsLog();
+}
+function switchBillsLogTab(type){
+  billsLogFilterType=type;
+  const m={Invoice:'billsLogTabInvoice',Quotation:'billsLogTabQuote',Challan:'billsLogTabChallan'};
+  Object.keys(m).forEach(k=>{ const b=document.getElementById(m[k]); if(b) b.className='small'+(k===type?'':' secondary'); });
+  const sf=document.getElementById('billsStatusFilter'); if(sf) sf.style.display=type==='Invoice'?'':'none';
+  renderBillsLog();
+}
+function renderBillsLog(){
+  const el=document.getElementById('billsLogUI'); if(!el) return;
+  const v=id=>{ const e=document.getElementById(id); return e?e.value:''; };
+  const search=v('billsLogSearch').trim().toLowerCase(), st=v('billsStatusFilter'), from=v('billsFrom'), to=v('billsTo');
+  const isInv=billsLogFilterType==='Invoice';
+  const filtered=getBillsLog().filter(b=>{
+    if((b.type||'')!==billsLogFilterType) return false;
+    if(from&&(b.date||'')<from) return false; if(to&&(b.date||'')>to) return false;
+    if(isInv&&st&&st!=='All'&&(b.payStatus||'Unpaid')!==st) return false;
+    return !search||[b.docNo,b.clientName,b.poNo,b.gstin].some(x=>String(x||'').toLowerCase().includes(search));
+  });
+  const names={Invoice:'invoice',Quotation:'estimate/quotation',Challan:'delivery challan'};
+  if(!filtered.length){ el.innerHTML='<div class="settings-hint">Koi matching '+names[billsLogFilterType]+' nahi mila.</div>'; return; }
+  const dn=dupNumbers(), dupWarn=dn.length?`<div class="gwarn">⚠ Duplicate number: ${dn.map(escapeHtml).join(', ')} — ek se zyada bill mein same number hai. Bill kholke (View) number badlo aur Update karo.</div>`:'';
+  const dueTotal=filtered.reduce((x,b)=>x+(b.type==='Invoice'?Math.max(0,(b.grand||0)-(b.paid||0)):0),0);
+  const rows=filtered.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.id-a.id)).map(b=>{
+    const grand=b.grand||0, n=(b.items||[]).length;
+    return `<div class="settings-list-item"><span style="flex:1.3;font-weight:600;">${escapeHtml(b.docNo||'')}</span><span style="flex:1;">${escapeHtml(b.date||'')}</span><span style="flex:2;">${escapeHtml(b.clientName||'')}</span><span style="flex:.8;">${n} item(s)</span><span style="flex:1;">₹${grand.toFixed(2)}</span>${b.type==='Invoice'?`<select onchange="setPayStatus(${b.id},this.value)" style="font-size:12px;">${['Unpaid','Partial','Paid'].map(x=>`<option${(b.payStatus||'Unpaid')===x?' selected':''}>${x}</option>`).join('')}</select><span style="flex:1;font-size:12px;">Due ₹${Math.max(0,grand-(b.paid||0)).toFixed(2)}</span>`:''}<button class="small secondary" onclick="viewBillFromLog(${b.id})">View</button><button class="small secondary" title="Print" onclick="viewBillFromLog(${b.id});doPrint()">🖨</button><button class="small danger" onclick="deleteBillLogEntry(${b.id})">✕</button></div>`;
+  }).join('');
+  el.innerHTML=`<div class="settings-hint" style="margin:0 0 6px;">${filtered.length} bill(s)</div>${dupWarn}${rows}<div style="margin-top:10px;font-weight:600;">${isInv?'Total Outstanding: ₹'+dueTotal.toFixed(2):''}</div>`;
+}
+const DC_IDS={reason:'dcReason',vehicle:'dcVehicle',transporter:'dcTransporter',lr:'dcLR',eway:'dcEway',mode:'dcMode',from:'dcFrom',showPrice:'dcShowPrice'};
+function dcGet(){ const o={}; Object.keys(DC_IDS).forEach(k=>{ o[k]=document.getElementById(DC_IDS[k]).value; }); return o; }
+function dcSet(o){
+  o=o||{};
+  Object.keys(DC_IDS).forEach(k=>{ const el=document.getElementById(DC_IDS[k]); el.value=o[k]!==undefined?o[k]:(el.tagName==='SELECT'?el.options[0].value:''); });
+}
+function dcClear(){ dcSet({}); }
+function convertQuoteToInvoice(src){
+  src=src||'quote';
+  if(!confirm('Is document se naya Invoice banaye? (Invoice tab ka current form replace hoga)')) return;
+  loadedBillId=null; loadedBillType=null; resetDocForm('invoice');
+  const i=document.getElementById('billedTo-invoice'); i.value=document.getElementById('billedTo-'+src).value; refreshTextBlock(i);
+  ['gstin','pos','poNo','discountPct','extraCharge','extraTax'].forEach(k=>document.getElementById(k+'-invoice').value=document.getElementById(k+'-'+src).value);
+  const tb=document.querySelector('#itemsTable-invoice tbody'); tb.innerHTML='';
+  document.querySelectorAll('#itemsTable-'+src+' tbody tr').forEach(r=>{
+    addRow('invoice'); const n=tb.lastElementChild;
+    ['itemName','hsn','qty','unit','rate','taxrate'].forEach(c=>n.querySelector('.'+c).value=r.querySelector('.'+c).value);
+  });
+  calcTotals('invoice'); switchTab('invoice'); updateLogButtonLabel();
+}
+function buildChallanSheet(doc){
+  const t=computeDocTotals(doc), v=id=>document.getElementById(id+'-'+doc).value, dc=dcGet(), showP=dc.showPrice==='1';
+  const nl=x=>escapeHtml(x).replace(/\n/g,'<br>'), M='₹ ', f2=n=>n.toFixed(2);
+  const gs=sellerGst(), sSt=(gs.state||'').trim()||(gs.gstin||'').slice(0,2), cSt=v('pos').trim()||v('gstin').trim().slice(0,2);
+  const stN=c=>c?(c+(STATES[c]?'-'+STATES[c]:'')):'', dt=d=>d?d.split('-').reverse().join('/'):'';
+  const by=v('billedBy').split('\n'), to=v('billedTo').split('\n'), logo=loadJSON('app_logo',''), sign=loadJSON('app_sign','');
+  const ex=Math.round(t.extra*t.extraTax)/100, sub=t.taxableTotal+t.totalTax-ex;
+  let q=0,n=0,rows='',tq=0,tgst=0,ttot=0,ttax=0;
+  t.items.forEach(it=>{
+    if(!it.name&&!it.amount&&!it.qty) return; n++; q+=it.qty; ttax+=it.amount*(1-t.discPct/100); tgst+=it.taxAmt; ttot+=it.rowTotal;
+    rows+=showP
+      ?`<tr><td class="tc">${n}</td><td>${escapeHtml(it.name)}</td><td>${escapeHtml(it.hsn)}</td><td class="tc">${it.qty} ${escapeHtml(it.unit)}</td><td class="tr">${M}${f2(it.rate)}</td><td class="tr">${M}${f2(it.amount*(1-t.discPct/100))}</td><td class="tr">${M}${f2(it.taxAmt)} (${it.taxRate}%)</td><td class="tr">${M}${f2(it.rowTotal)}</td></tr>`
+      :`<tr><td class="tc">${n}</td><td>${escapeHtml(it.name)}</td><td>${escapeHtml(it.hsn)}</td><td class="tc">${it.qty}</td><td class="tc">${escapeHtml(it.unit)}</td><td></td></tr>`;
+  });
+  const cols=showP?8:6;
+  rows+=`<tr><td style="height:${Math.max(1,9-n)*16}px"></td>${'<td></td>'.repeat(cols-1)}</tr>`;
+  const head=showP
+    ?'<th style="width:4%">#</th><th style="width:30%;text-align:left">Item name</th><th style="width:10%;text-align:left">HSN/ SAC</th><th style="width:11%">Quantity</th><th style="width:11%">Price/ Unit</th><th style="width:12%">Taxable Value</th><th style="width:12%">GST</th><th style="width:10%">Amount</th>'
+    :'<th style="width:5%">#</th><th style="width:43%;text-align:left">Item name</th><th style="width:14%;text-align:left">HSN/ SAC</th><th style="width:12%">Quantity</th><th style="width:10%">Unit</th><th style="width:16%">Remarks</th>';
+  const total=showP
+    ?`<tr class="tot"><td colspan="3" class="tc">Total</td><td class="tc">${q}</td><td></td><td class="tr">${M}${f2(ttax)}</td><td class="tr">${M}${f2(tgst)}</td><td class="tr">${M}${f2(ttot)}</td></tr>`
+    :`<tr class="tot"><td colspan="3" class="tc">Total</td><td class="tc">${q}</td><td></td><td></td></tr>`;
+  const tr=(a,b,c,d)=>`<tr><td>${a}</td><td class="tr">${M}${f2(b)}</td><td class="tc">${c}%</td><td class="tr">${M}${f2(d)}</td></tr>`;
+  const taxRows=t.breakdown.length?t.breakdown.map(b=>b.inter?tr('IGST',b.taxable,b.rate,b.tax):tr('SGST',b.taxable,b.half,b.sgst)+tr('CGST',b.taxable,b.half,b.cgst)).join(''):'<tr><td colspan="4">No tax applicable</td></tr>';
+  const am=(a,b)=>`<div class="fx p5" style="justify-content:space-between"><span>${a}</span><span>${b}</span></div>`;
+  const summary=showP?`
+ <div class="fx bb">
+  <div style="width:60%" class="br">
+   <table class="tx"><tr><th style="text-align:left">Tax type</th><th class="tr">Taxable amount</th><th class="tc">Rate</th><th class="tr">Tax amount</th></tr>${taxRows}</table>
+   <div class="b tc p5 bt bb">Total Value In Words</div>
+   <div class="tc p5">${numberToWords(t.grand)} Rupees only</div>
+  </div>
+  <div style="width:40%;display:flex;flex-direction:column">
+   <div class="b p5 bb">Amounts</div>
+   ${am('Sub Total',M+f2(sub))}${t.extra>0?am('Additional Charges',M+f2(t.extra+ex)):''}${am('Round off',M+f2(t.roundOff))}
+   <div style="flex:1"></div><div class="bt b">${am('Total Value',M+f2(t.grand))}</div>
+  </div>
+ </div>`:`<div class="bb p5"><b>Total Quantity: ${q}</b> &nbsp;|&nbsp; Reason: ${escapeHtml(dc.reason)}</div>`;
+  const kv=(k,x)=>x?`<br>${k} : <b>${escapeHtml(x)}</b>`:'';
+  document.getElementById('printSheet').innerHTML=`
+<div class="pt">Delivery Challan</div>
+<div class="mb">
+ <div class="fx bb">
+  <div style="width:40%;padding:10px">${logo?`<img src="${logo}" style="max-width:100%;max-height:80px">`:''}</div>
+  <div style="width:60%;padding:10px 15px;text-align:right;line-height:1.4">
+   <div style="font-size:18px;font-weight:bold;margin-bottom:4px">${escapeHtml(by[0]||'')}</div>
+   <div>${nl(by.slice(1).join('\n'))}</div>
+   ${gs.gstin?`<div class="b">GSTIN: ${escapeHtml(gs.gstin)}${sSt?', State: '+escapeHtml(stN(sSt)):''}</div>`:''}
+  </div>
+ </div>
+ <div class="fx bb">
+  <div style="width:50%" class="br"><div class="b p5 bb">Consignee (Deliver To)</div>
+   <div class="p5" style="line-height:1.5;min-height:70px"><div class="b" style="font-size:12px">${escapeHtml(to[0]||'')}</div>
+   <div>${nl(to.slice(1).join('\n'))}</div>
+   ${v('gstin')?`<div>GSTIN: ${escapeHtml(v('gstin'))}</div>`:''}
+   ${cSt?`<div style="margin-top:4px">State: ${escapeHtml(stN(cSt))}</div>`:''}</div></div>
+  <div style="width:50%"><div class="b p5 bb tr">Challan Details</div>
+   <div class="p5 tr" style="line-height:1.7">Challan No. : <b>${escapeHtml(v('invNo'))}</b><br>Date : ${dt(v('invDate'))}
+   ${kv('PO / Order No.',v('poNo'))}${kv('Reason',dc.reason)}${kv('Vehicle No.',dc.vehicle)}${kv('Transporter',dc.transporter)}${kv('LR / Docket No.',dc.lr)}${kv('E-way Bill No.',dc.eway)}${kv('Mode',dc.mode)}${kv('Dispatch From',dc.from)}${kv('Expected Delivery',dt(v('dueDate')))}
+   <br>Place of supply: ${escapeHtml(stN(cSt||sSt))}</div></div>
+ </div>
+ <table class="it"><thead><tr>${head}</tr></thead><tbody>${rows}${total}</tbody></table>
+ ${summary}
+ <div class="ft">
+  <div class="br" style="width:42%;font-size:9px;line-height:1.3"><div class="b" style="margin-bottom:4px;font-size:10px">Terms and Conditions</div>${nl(v('terms'))}</div>
+  <div class="br" style="width:28%;text-align:center;display:flex;flex-direction:column;justify-content:space-between"><div style="font-size:9px">Received the above goods in good condition.</div><div></div><div class="b">Receiver's Signature &amp; Stamp</div></div>
+  <div style="width:30%;text-align:center;display:flex;flex-direction:column;justify-content:space-between"><div style="font-size:11px">For : ${escapeHtml(by[0]||'')}</div><div style="flex:1;display:flex;align-items:center;justify-content:center">${sign?`<img src="${sign}">`:''}</div><div class="b">Authorized Signatory</div></div>
+ </div>
+</div>`;
+}
 
 /* ---------- INIT ---------- */
 DOC_TABS.forEach(d=>{ document.getElementById('invDate-'+d).value = todayStr(); });
@@ -2258,7 +2479,7 @@ renderBillsLog();
 loadGstIntoForm();
 DOC_TABS.forEach(d=>{ setAutoNo(d); document.getElementById('invDate-'+d).addEventListener('change',()=>onTitleChange(d)); setLogoUI(d, loadJSON('app_logo','')); setSignUI(d, loadJSON('app_sign','')); });
 calcTotals('invoice');
-calcTotals('quote');
+calcTotals('quote'); calcTotals('challan');
 autoGrowAll();
 if(!storageIsPersistent) showStorageWarning();
 </script>
