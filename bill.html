@@ -583,7 +583,7 @@ Phone: +91 00000 00000</textarea>
 <!-- ============ DELIVERY CHALLAN SHEET ============ -->
 <div class="sheet" id="sheet-challan">
   <div id="editingBillBanner-challan" style="display:none;background:#eef6f3;border:1px solid var(--accent);color:var(--accent);padding:8px 14px;border-radius:5px;margin-bottom:16px;font-size:13px;justify-content:space-between;align-items:center;">
-    <span>✏ Bills Log se ek challan edit ho raha hai — "Update Challan & Print" ab isi entry ko update karega.</span>
+    <span>✏ Bills Log se ek challan edit ho raha hai — "Save Bill & Print" ab isi entry ko update karega.</span>
     <button class="small secondary" onclick="discardLoadedBill('challan')">✕ Close (naya challan shuru karein)</button>
   </div>
   <div class="top">
@@ -1553,8 +1553,7 @@ function updateLogButtonLabel(){
   const doc = currentTab;
   const currentType = DOC_TYPE[doc] || null;
   const isEditing = loadedBillId && loadedBillType === currentType;
-  const noun = doc==='challan' ? 'Challan' : 'Bill';
-  btn.textContent = isEditing ? '🔄 Update '+noun+' & Print' : '💾 Save '+noun+' & Print';
+  btn.textContent = isEditing ? '🔄 Update Bill & Print' : '💾 Save Bill & Print';
 
   DOC_TABS.forEach(d=>{
     const banner = document.getElementById('editingBillBanner-'+d);
