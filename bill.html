@@ -324,6 +324,12 @@
 .print-hint{display:none;font-size:12px;color:var(--muted);align-self:center}
 
 #qrBlock-challan{display:none !important}
+
+.gstr-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.gstr-controls select,.gstr-controls input{padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;background:#fff;min-width:0}
+.gsh{font-size:15px;font-weight:700;color:#fff;background:var(--accent);padding:9px 12px;border-radius:8px;margin:24px 0 6px}
+.ginfo{background:#e8f3ef;color:#0f5c4c;border:1px solid #bfe0d5;border-radius:6px;padding:8px 12px;font-size:12px;margin:8px 0}
+@media print{#printSheet .gsh{font-size:12px;font-weight:bold;background:none;color:#000;border:1px solid #000;padding:3px 6px;margin:12px 0 4px}#printSheet .ginfo{border:1px solid #000;background:none;color:#000;font-size:9px}}
 </style>
 </head>
 <body>
@@ -583,7 +589,7 @@ Phone: +91 00000 00000</textarea>
 <!-- ============ DELIVERY CHALLAN SHEET ============ -->
 <div class="sheet" id="sheet-challan">
   <div id="editingBillBanner-challan" style="display:none;background:#eef6f3;border:1px solid var(--accent);color:var(--accent);padding:8px 14px;border-radius:5px;margin-bottom:16px;font-size:13px;justify-content:space-between;align-items:center;">
-    <span>✏ Bills Log se ek challan edit ho raha hai — "Save Bill & Print" ab isi entry ko update karega.</span>
+    <span>✏ Bills Log se ek challan edit ho raha hai — "Update Challan & Print" ab isi entry ko update karega.</span>
     <button class="small secondary" onclick="discardLoadedBill('challan')">✕ Close (naya challan shuru karein)</button>
   </div>
   <div class="top">
@@ -866,11 +872,17 @@ Phone: +91 00000 00000</textarea>
 <div class="sheet" id="sheet-gstr">
   <h1 style="margin-bottom:6px;">GST Returns</h1>
   <div class="settings-hint">Bills Log mein save kiye <b>Invoices</b> se GSTR-1, GSTR-3B aur GSTR-9 ka working data auto-generate hota hai (Quotation/Estimate shamil nahi).</div>
-  <div class="settings-row" style="flex-wrap:wrap;align-items:center;">
-    <select id="gstrKindSel" onchange="gstrSetKind(this.value)" style="flex:0 0 130px;padding:8px;border:1px solid var(--line);border-radius:6px;"><option>GSTR-1</option><option>GSTR-3B</option><option>GSTR-9</option></select>
-    <input type="month" id="gstrMonth" onchange="renderGstr()" style="flex:0 0 170px;">
-    <select id="gstrFY" onchange="renderGstr()" style="display:none;flex:0 0 150px;padding:8px;border:1px solid var(--line);border-radius:6px;"></select>
-    <button class="small" onclick="gstrCsv()">⬇ Download CSV</button>
+  <div class="gstr-controls">
+    <select id="gstrFreq" onchange="gstrSetFreq(this.value)"><option value="M">Monthly filing</option><option value="Q">Quarterly (QRMP)</option></select>
+    <select id="gstrKindSel" onchange="gstrSetKind(this.value)"></select>
+    <input type="month" id="gstrMonth" onchange="renderGstr()">
+    <select id="gstrFY" onchange="renderGstr()" style="display:none;"></select>
+    <select id="gstrQ" onchange="renderGstr()" style="display:none;"><option value="1">Q1 (Apr–Jun)</option><option value="2">Q2 (Jul–Sep)</option><option value="3">Q3 (Oct–Dec)</option><option value="4">Q4 (Jan–Mar)</option></select>
+  </div>
+  <div class="gstr-controls">
+    <button class="small" id="gstrBtnB2B" onclick="gstrCsv('B2B')">⬇ B2B Sheet (CSV)</button>
+    <button class="small" id="gstrBtnB2C" onclick="gstrCsv('B2C')">⬇ B2C Sheet (CSV)</button>
+    <button class="small secondary" onclick="gstrCsv()">⬇ Full Report (CSV)</button>
     <button class="small secondary" onclick="doPrint()">🖨 Print / PDF</button>
   </div>
   <div id="gstrOut"></div>
@@ -1264,6 +1276,7 @@ function computeDocTotals(doc){
 }
 
 function calcTotals(doc){
+  syncPos(doc);
   const t = computeDocTotals(doc);
   document.querySelectorAll('#itemsTable-'+doc+' tbody tr').forEach((row,i)=>{
     const it = t.items[i];
@@ -1553,7 +1566,8 @@ function updateLogButtonLabel(){
   const doc = currentTab;
   const currentType = DOC_TYPE[doc] || null;
   const isEditing = loadedBillId && loadedBillType === currentType;
-  btn.textContent = isEditing ? '🔄 Update Bill & Print' : '💾 Save Bill & Print';
+  const noun = doc==='challan' ? 'Challan' : 'Bill';
+  btn.textContent = isEditing ? '🔄 Update '+noun+' & Print' : '💾 Save '+noun+' & Print';
 
   DOC_TABS.forEach(d=>{
     const banner = document.getElementById('editingBillBanner-'+d);
@@ -1918,48 +1932,70 @@ function billCalc(b){
   });
   return {b,gstin,pos,inter,cat,lines};
 }
-function tbl(title,head,rows,foot,nf){
-  nf=nf??head.length; gstrParts.push({title,head,rows:foot?rows.concat([foot]):rows});
+function tbl(title,head,rows,foot,nf,sheet){
+  nf=nf??head.length; gstrParts.push({title,head,rows:foot?rows.concat([foot]):rows,sheet:sheet||'common'});
   const cell=(t,i,tag)=>`<${tag}${i>=nf?' class="n"':''}>${escapeHtml(t)}</${tag}>`;
   const body=rows.length?rows.map(r=>'<tr>'+r.map((c,i)=>cell(c,i,'td')).join('')+'</tr>').join(''):`<tr><td colspan="${head.length}" style="color:#888">Koi entry nahi</td></tr>`;
   const ft=foot?'<tr class="tot">'+foot.map((c,i)=>cell(c,i,'td')).join('')+'</tr>':'';
   return `<div class="gh">${escapeHtml(title)}</div><div class="table-wrap"><table class="gt"><thead><tr>${head.map((h,i)=>cell(h,i,'th')).join('')}</tr></thead><tbody>${body}${ft}</tbody></table></div>`;
 }
+const UQC={nos:'NOS-NUMBERS',no:'NOS-NUMBERS',pcs:'PCS-PIECES',pc:'PCS-PIECES',piece:'PCS-PIECES',kg:'KGS-KILOGRAMS',kgs:'KGS-KILOGRAMS',mtr:'MTR-METERS',m:'MTR-METERS',meter:'MTR-METERS',set:'SET-SETS',sets:'SET-SETS',ltr:'LTR-LITRES',l:'LTR-LITRES',box:'BOX-BOX',pair:'PRS-PAIRS',unit:'UNT-UNITS',units:'UNT-UNITS'};
+const isSvc=h=>/^99/.test(String(h||'').trim());
+const uqcOf=(h,u)=>isSvc(h)?'NA':(UQC[String(u||'').trim().toLowerCase()]||'OTH-OTHERS');
 function hsnRows(C){
   const m={};
   C.forEach(c=>{ const f=1-(c.b.discPct||0)/100;
     (c.b.items||[]).forEach(it=>{
       if(!it.name&&!it.amount) return;
-      const r=it.taxRate||0, k=[it.hsn||'-',it.unit||'',r].join('|'), t=(it.amount||0)*f, tax=t*r/100;
-      const o=m[k]=m[k]||{hsn:it.hsn||'-',desc:it.name||'',unit:it.unit||'',rate:r,qty:0,val:0,tx:0,i:0,c:0,s:0};
-      o.qty+=it.qty||0; o.tx+=t; o.val+=t+tax; if(c.inter) o.i+=tax; else { o.c+=tax/2; o.s+=tax/2; }
+      const r=it.taxRate||0, hs=String(it.hsn||'').trim()||'-', uq=uqcOf(hs,it.unit), k=[hs,uq,r].join('|'), t=(it.amount||0)*f, tax=t*r/100;
+      const o=m[k]=m[k]||{hsn:hs,desc:it.name||'',uqc:uq,rate:r,qty:0,val:0,tx:0,i:0,c:0,s:0};
+      o.qty+=isSvc(hs)?0:(it.qty||0); o.tx+=t; o.val+=t+tax; if(c.inter) o.i+=tax; else { o.c+=tax/2; o.s+=tax/2; }
     }); });
-  return Object.values(m).sort((a,b)=>a.hsn.localeCompare(b.hsn)).map(o=>[o.hsn,o.desc,o.unit,String(o.qty),gf(o.val),gf(o.tx),o.rate+'%',gf(o.i),gf(o.c),gf(o.s)]);
+  return Object.values(m).sort((a,b)=>a.hsn.localeCompare(b.hsn)).map(o=>[o.hsn,o.desc,o.uqc,String(o.qty),gf(o.val),gf(o.tx),o.rate+'%',gf(o.i),gf(o.c),gf(o.s)]);
 }
+const hsnFoot=rows=>['TOTAL','','','',gf(rows.reduce((a,r)=>a+(+r[4]),0)),gf(rows.reduce((a,r)=>a+(+r[5]),0)),'',gf(rows.reduce((a,r)=>a+(+r[7]),0)),gf(rows.reduce((a,r)=>a+(+r[8]),0)),gf(rows.reduce((a,r)=>a+(+r[9]),0))];
 const HSNH=['HSN/SAC','Description','UQC','Qty','Total Value','Taxable Value','Rate','IGST','CGST','SGST'];
 const trio=a=>[gf(gsum(a,'taxable')),gf(gsum(a,'igst')),gf(gsum(a,'cgst')),gf(gsum(a,'sgst'))];
 const rcvName=b=>((b.billedTo||b.clientName||'').split('\n')[0]);
-function r1(C){
-  const B=C.filter(c=>c.cat==='B2B'), CL=C.filter(c=>c.cat==='B2CL'), CS=C.filter(c=>c.cat==='B2CS');
+function docSeries(C){
+  const m={};
+  C.forEach(c=>{ const no=c.b.docNo||'', mm=no.match(/^(.*?)(\d+)$/), pre=mm?mm[1]:no, n=mm?+mm[2]:0; const o=m[pre]=m[pre]||{items:[]}; o.items.push({no,n}); });
+  return Object.keys(m).sort().map(pre=>{ const it=m[pre].items.sort((a,b)=>a.n-b.n); return ['Invoices for outward supply',it[0].no,it[it.length-1].no,String(it.length),'0',String(it.length)]; });
+}
+function r1(C,R,f){
+  const q=f==='Q', iff=loadJSON('app_iff',{}), pos=l=>l.rate>0;
+  const inIff=c=>q&&c.cat==='B2B'&&iff[c.b.date.slice(0,7)];
+  const BAll=C.filter(c=>c.cat==='B2B'), B=BAll.filter(c=>!inIff(c)), CL=C.filter(c=>c.cat==='B2CL'), CS=C.filter(c=>c.cat==='B2CS');
   const inv=(c,l)=>[c.b.docNo,gdt(c.b.date),gf(c.b.grand),stName(c.pos),l.rate+'%',gf(l.taxable),gf(l.igst),gf(l.cgst),gf(l.sgst)];
-  const pos=l=>l.rate>0;
-  let h=tbl('Table 4A — B2B Invoices (registered buyers)',['GSTIN','Receiver','Invoice No','Date','Invoice Value','Place of Supply','Rate','Taxable','IGST','CGST','SGST'],
-    B.flatMap(c=>c.lines.filter(pos).map(l=>[c.gstin,rcvName(c.b)].concat(inv(c,l).slice(0)))),null,4);
-  h+=tbl('Table 5 — B2C Large (inter-state, unregistered, invoice value > ₹1,00,000)',['Invoice No','Date','Invoice Value','Place of Supply','Rate','Taxable','IGST','CGST','SGST'],
-    CL.flatMap(c=>c.lines.filter(pos).map(l=>inv(c,l))),null,2);
+  const Bl=B.flatMap(c=>c.lines.filter(pos)), CLl=CL.flatMap(c=>c.lines.filter(pos)), CSl=CS.flatMap(c=>c.lines.filter(pos));
+  let h='<div class="gsh">📘 B2B SHEET — registered clients (GSTIN wale)</div>';
+  h+='<div class="gnote">Portal: GSTR-1 → PREPARE ONLINE → <b>4A, 4B, 6B, 6C – B2B Invoices</b> → ADD RECORD → client GSTIN, invoice no./date/value, phir rate ke saamne <b>Taxable Value</b> (tax portal khud nikalta hai, neeche ke tax se milao).</div>';
+  const nIff=BAll.length-B.length;
+  if(nIff) h+=`<div class="ginfo">ℹ ${nIff} B2B invoice IFF se pehle file ho chuke hain (aapne tick kiya), isliye yahan nahi dikhaye. Unka HSN neeche Table 12 mein shamil hai.</div>`;
+  h+=tbl('Table 4A — B2B Invoices',['GSTIN','Receiver','Invoice No','Date','Invoice Value','Place of Supply','Rate','Taxable','IGST','CGST','SGST'],
+    B.flatMap(c=>c.lines.filter(pos).map(l=>[c.gstin,rcvName(c.b)].concat(inv(c,l)))),['TOTAL','','','','','','',...trio(Bl)],4,'B2B');
+  const hb=hsnRows(BAll);
+  h+=tbl('Table 12 — HSN Summary: B2B Supplies tab',HSNH,hb,hb.length?hsnFoot(hb):null,3,'B2B');
+  h+='<div class="gsh">📗 B2C SHEET — unregistered clients (bina GSTIN)</div>';
+  h+='<div class="gnote">Portal: <b>7 – B2C (Others)</b> → ADD RECORD → Place of Supply + Rate → us mahine ka <b>combined Taxable Value</b> (individual bill nahi). Inter-state bill ₹1 lakh se bada ho to <b>Table 5 (B2CL)</b> mein invoice-wise.</div>';
   const g={}; CS.forEach(c=>c.lines.filter(pos).forEach(l=>{ const k=c.pos+'|'+l.rate, o=g[k]=g[k]||{pos:c.pos,rate:l.rate,taxable:0,igst:0,cgst:0,sgst:0}; ['taxable','igst','cgst','sgst'].forEach(x=>o[x]+=l[x]); }));
-  h+=tbl('Table 7 — B2C Small (rate-wise, place-of-supply-wise)',['Place of Supply','Rate','Taxable','IGST','CGST','SGST'],
-    Object.values(g).map(o=>[stName(o.pos),o.rate+'%',gf(o.taxable),gf(o.igst),gf(o.cgst),gf(o.sgst)]),null,2);
-  const nil=(f)=>gf(gsum(C.filter(f).flatMap(c=>c.lines.filter(l=>l.rate===0)),'taxable'));
+  h+=tbl('Table 7 — B2C Small (state + rate wise combined)',['Place of Supply','Rate','Taxable','IGST','CGST','SGST'],
+    Object.values(g).map(o=>[stName(o.pos),o.rate+'%',gf(o.taxable),gf(o.igst),gf(o.cgst),gf(o.sgst)]),['TOTAL','',...trio(CSl)],2,'B2C');
+  h+=tbl('Table 5 — B2C Large (inter-state, invoice value > ₹1,00,000)',['Invoice No','Date','Invoice Value','Place of Supply','Rate','Taxable','IGST','CGST','SGST'],
+    CL.flatMap(c=>c.lines.filter(pos).map(l=>inv(c,l))),CLl.length?['TOTAL','','','','',...trio(CLl)]:null,2,'B2C');
+  const hc=hsnRows(CL.concat(CS));
+  h+=tbl('Table 12 — HSN Summary: B2C Supplies tab',HSNH,hc,hc.length?hsnFoot(hc):null,3,'B2C');
+  h+='<div class="gsh">📑 COMMON — dono ke liye</div>';
+  const nil=(fl)=>gf(gsum(C.filter(fl).flatMap(c=>c.lines.filter(l=>l.rate===0)),'taxable'));
   h+=tbl('Table 8 — Nil rated / Exempt supplies (taxable value)',['Description','Nil Rated / Exempt'],[
     ['Intra-state to registered',nil(c=>!c.inter&&c.cat==='B2B')],['Inter-state to registered',nil(c=>c.inter&&c.cat==='B2B')],
     ['Intra-state to unregistered',nil(c=>!c.inter&&c.cat!=='B2B')],['Inter-state to unregistered',nil(c=>c.inter&&c.cat!=='B2B')]],null,1);
-  h+=tbl('Table 12 — HSN Summary: B2B Supplies',HSNH,hsnRows(B),null,3);
-  h+=tbl('Table 12 — HSN Summary: B2C Supplies',HSNH,hsnRows(CL.concat(CS)),null,3);
-  const nos=C.map(c=>c.b.docNo).sort();
-  h+=tbl('Table 13 — Documents issued',['Nature of Document','Sr. No. From','Sr. No. To','Total Number','Cancelled','Net Issued'],
-    nos.length?[['Invoices for outward supply',nos[0],nos[nos.length-1],String(nos.length),'0',String(nos.length)]]:[],null,3);
-  return h+'<div class="gnote">Table 12: HSN ke liye portal par dropdown se code chunna padta hai (4/6/8 digit, turnover ke hisaab se). Table 4A/5/7 se match karke dekhna.</div>';
+  h+=tbl('Table 13 — Documents issued (series-wise, poore period ke)',['Nature of Document','Sr. No. From','Sr. No. To','Total Number','Cancelled','Net Issued'],docSeries(C),null,3);
+  h+='<div class="gnote">Table 13 mein cancelled invoice ho to portal par "Cancelled" count khud badalna (app mein cancel ka option nahi hai).</div>';
+  const all3=Bl.concat(CLl,CSl);
+  h+=tbl('✅ Portal ke "Generate Summary" se match karo',['Section','Taxable','IGST','CGST','SGST'],[['B2B (4A)',...trio(Bl)],['B2C Large (5)',...trio(CLl)],['B2C Small (7)',...trio(CSl)]],['TOTAL',...trio(all3)],1);
+  return h+(q?'<div class="gnote">Quarterly: IFF se jo mahine pehle bhej diye wo yahan 4A mein dobara mat daalna. Poore quarter ke B2C aur HSN is GSTR-1 mein jayenge.</div>':'')
+    +'<div class="gnote">HSN: services (99xxxx) mein UQC "NA" aur Qty 0 rakha hai. Goods ke liye UQC unit se banaya hai (portal ki list se milao).</div>';
 }
 function utilise(L,t){
   let I=t.i,Cc=t.c,S=t.s;
@@ -1968,12 +2004,38 @@ function utilise(L,t){
   let ns=L.s,c1=Math.min(ns,I); I-=c1; ns-=c1; let c2=Math.min(ns,S); S-=c2; ns-=c2;
   return [['Integrated Tax',gf(L.i),gf(a1),gf(a2),gf(a3),gf(ni)],['Central Tax',gf(L.c),gf(b1),gf(b2),'0.00',gf(nc)],['State/UT Tax',gf(L.s),gf(c1),'0.00',gf(c2),gf(ns)]];
 }
-function saveItc(label){
-  const all=loadJSON('app_itc',{}), v=id=>num(document.getElementById(id).value);
-  all[label]={i:v('itcI'),c:v('itcC'),s:v('itcS')}; saveJSON('app_itc',all); renderGstr();
+function saveItc(m){
+  const all=loadJSON('app_itc',{}), v=id=>num(document.getElementById(id+'-'+m).value);
+  all[m]={i:v('itcI'),c:v('itcC'),s:v('itcS')}; saveJSON('app_itc',all); renderGstr();
 }
-function r3b(C,label){
-  const A=C.flatMap(c=>c.lines.filter(l=>l.rate>0)), N=C.flatMap(c=>c.lines.filter(l=>l.rate===0));
+function itcInputsHtml(months,title){
+  const all=loadJSON('app_itc',{});
+  return `<div class="gh">${title}</div><div class="table-wrap"><table class="gt"><thead><tr><th>Mahina</th><th class="n">IGST</th><th class="n">CGST</th><th class="n">SGST/UTGST</th></tr></thead><tbody>`
+    +months.map(m=>{ const t=all[m]||{i:0,c:0,s:0}; return `<tr><td>${m}</td>`+[['I',t.i],['C',t.c],['S',t.s]].map(x=>`<td class="n"><input id="itc${x[0]}-${m}" type="number" min="0" value="${x[1]||0}" onchange="saveItc('${m}')"></td>`).join('')+'</tr>'; }).join('')+'</tbody></table></div>';
+}
+function itcSum(months){ const all=loadJSON('app_itc',{}); return months.reduce((a,m)=>{ const t=all[m]||{}; return {i:a.i+(t.i||0),c:a.c+(t.c||0),s:a.s+(t.s||0)}; },{i:0,c:0,s:0}); }
+function savePmt6(key){
+  const all=loadJSON('app_pmt6',{}), v=id=>num(document.getElementById(id).value);
+  all[key]={i:v('pm6I'),c:v('pm6C'),s:v('pm6S')}; saveJSON('app_pmt6',all); renderGstr();
+}
+function setIff(m,on){ const all=loadJSON('app_iff',{}); if(on) all[m]=true; else delete all[m]; saveJSON('app_iff',all); renderGstr(); }
+const CATX=['22','23','24','26','27','29','30','31','32','33','34','35','36','37'];
+function gdue(rows){
+  const today=new Date(todayStr()+'T00:00:00');
+  const body=rows.map(([l,d])=>{ const n=Math.round((d-today)/864e5), col=n<0?'#b3261e':n<=3?'#b26a00':'#0f5c4c', txt=n<0?`⚠ ${-n} din late`:n===0?'aaj hi last date':`${n} din baaki`;
+    return `<tr><td>${escapeHtml(l)}</td><td>${d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}</td><td class="n" style="color:${col};font-weight:600">${txt}</td></tr>`; }).join('');
+  return `<div class="gh">📅 Due dates</div><div class="table-wrap"><table class="gt"><thead><tr><th>Kaam</th><th>Last date</th><th class="n">Status</th></tr></thead><tbody>${body}</tbody></table></div><div class="gnote">Due dates sarkari notification se badal ya badh sakti hain, portal par confirm karo.</div>`;
+}
+function gdueRows(R,k,f){
+  const nm=m=>{ const [y,mo]=m.split('-').map(Number); return [y,mo]; };   // mo (1-based) == next month's 0-based index
+  if(k==='GSTR-9') return [['GSTR-9 annual return (turnover limit CA se check karo)',new Date(R.fy+1,11,31)]];
+  const [y,mo]=nm(R.months[R.months.length-1]);
+  if(k==='QRMP-M') return [['IFF (optional, B2B invoices)',new Date(y,mo,13)],['PMT-06 challan (cash tax)',new Date(y,mo,25)]];
+  if(f==='Q'){ const x=CATX.includes(sellerState())||!sellerState(); return k==='GSTR-1'?[['Quarterly GSTR-1',new Date(y,mo,13)]]:[['Quarterly GSTR-3B ('+(x?'Category X, 22 tarikh':'Category Y, 24 tarikh')+')',new Date(y,mo,x?22:24)]]; }
+  return k==='GSTR-1'?[['GSTR-1',new Date(y,mo,11)]]:[['GSTR-2B check (portal par ITC dekho)',new Date(y,mo,14)],['GSTR-3B + tax payment',new Date(y,mo,20)]];
+}
+function r3b(C,R,f){
+  const A=C.flatMap(c=>c.lines.filter(l=>l.rate>0)), N=C.flatMap(c=>c.lines.filter(l=>l.rate===0)), q=f==='Q';
   const z=['0.00','0.00','0.00','0.00','0.00'], row=(n,x)=>[n].concat(trio(x),['0.00']);
   let h=tbl('3.1 — Outward supplies and inward supplies liable to reverse charge',['Nature of Supplies','Taxable Value','IGST','CGST','SGST/UTGST','Cess'],[
     row('(a) Outward taxable supplies (other than zero rated, nil rated, exempted)',A),
@@ -1983,15 +2045,35 @@ function r3b(C,label){
   const g={}; C.filter(c=>c.inter&&c.cat!=='B2B').forEach(c=>c.lines.filter(l=>l.rate>0).forEach(l=>{ const o=g[c.pos]=g[c.pos]||{taxable:0,igst:0}; o.taxable+=l.taxable; o.igst+=l.igst; }));
   h+=tbl('3.2 — Inter-state supplies to unregistered persons (Place of Supply-wise)',['Place of Supply','Taxable Value','Integrated Tax'],
     Object.keys(g).map(k=>[stName(k),gf(g[k].taxable),gf(g[k].igst)]),null,1);
-  const itc=(loadJSON('app_itc',{})[label])||{i:0,c:0,s:0};
-  h+=`<div class="gh">4 — Eligible ITC (purchase se mila — yahan manually daalo, 2B se dekh ke)</div>
-  <div class="table-wrap"><table class="gt"><thead><tr><th>ITC Available (4A(5) All other ITC)</th><th class="n">IGST</th><th class="n">CGST</th><th class="n">SGST/UTGST</th></tr></thead><tbody><tr><td>${label}</td>
-  <td class="n"><input id="itcI" type="number" min="0" value="${itc.i}" onchange="saveItc('${label}')"></td>
-  <td class="n"><input id="itcC" type="number" min="0" value="${itc.c}" onchange="saveItc('${label}')"></td>
-  <td class="n"><input id="itcS" type="number" min="0" value="${itc.s}" onchange="saveItc('${label}')"></td></tr></tbody></table></div>`;
-  const L={i:gsum(A,'igst'),c:gsum(A,'cgst'),s:gsum(A,'sgst')};
-  h+=tbl('6.1 — Payment of tax (indicative utilisation of ITC)',['Tax','Tax Payable','Paid via ITC-IGST','Paid via ITC-CGST','Paid via ITC-SGST','Paid in Cash'],utilise(L,itc),null,1);
+  h+=itcInputsHtml(R.months,'4 — Eligible ITC (GSTR-2B se dekh ke manually daalo; 2B mein jo nahi hai wo mat daalo)');
+  const itc=itcSum(R.months), L={i:gsum(A,'igst'),c:gsum(A,'cgst'),s:gsum(A,'sgst')}, u=utilise(L,itc);
+  h+=tbl('6.1 — Payment of tax (ITC pehle, bacha cash)',['Tax','Tax Payable','Paid via ITC-IGST','Paid via ITC-CGST','Paid via ITC-SGST','Paid in Cash'],u,null,1);
+  if(q){
+    const pm=(loadJSON('app_pmt6',{})[R.key])||{i:0,c:0,s:0}, cash=[+u[0][5],+u[1][5],+u[2][5]], paid=[pm.i,pm.c,pm.s];
+    h+=`<div class="gh">PMT-06 se Month 1 + Month 2 mein pehle bhara hua cash (quarter ka)</div><div class="table-wrap"><table class="gt"><thead><tr><th>Bhara hua</th><th class="n">IGST</th><th class="n">CGST</th><th class="n">SGST/UTGST</th></tr></thead><tbody><tr><td>${R.label}</td>`
+      +[['I',pm.i],['C',pm.c],['S',pm.s]].map(x=>`<td class="n"><input id="pm6${x[0]}" type="number" min="0" value="${x[1]||0}" onchange="savePmt6('${R.key}')"></td>`).join('')+'</tr></tbody></table></div>';
+    h+=tbl('Ab 3B ke saath kitna cash dena hai (cash payable − PMT-06 paid)',['Tax','Cash payable','PMT-06 paid','Ab dena hai','Zyada bhara (ledger mein rahega)'],
+      ['Integrated Tax','Central Tax','State/UT Tax'].map((n,k)=>[n,gf(cash[k]),gf(paid[k]),gf(Math.max(0,cash[k]-paid[k])),gf(Math.max(0,paid[k]-cash[k]))]),null,1);
+  }
   return h+'<div class="gnote">Reverse charge, exports/SEZ, interest/late fee aur ITC reversal is tab mein shamil nahi hain. Final utilisation GST portal par hi hota hai.</div>';
+}
+function rQ(C,R,f){
+  const m=R.months[0], [y,mo]=m.split('-').map(Number), pos=((mo-4+12)%12)%3;
+  if(pos===2) return '<div class="gwarn">Ye quarter ka <b>Month 3</b> hai. Iska alag IFF/PMT-06 nahi hota, ye mahina quarterly GSTR-1 aur GSTR-3B mein jayega. Month 1 ya 2 chuno.</div>';
+  const iff=loadJSON('app_iff',{}), B=C.filter(c=>c.cat==='B2B'), Bl=B.flatMap(c=>c.lines.filter(l=>l.rate>0)), A=C.flatMap(c=>c.lines.filter(l=>l.rate>0));
+  let h=`<div class="ginfo">QRMP mein ye Month ${pos+1} hai. Month 1 aur 2 mein sirf (1) cash tax PMT-06 se aur (2) optional IFF (B2B invoice, taaki client ko ITC isi mahine mil jaye). Quarter ka GSTR-1/3B baad mein.</div>`;
+  h+='<div class="gsh">📘 IFF — B2B invoices (optional)</div>';
+  h+=`<div class="gnote"><label><input type="checkbox" ${iff[m]?'checked':''} onchange="setIff('${m}',this.checked)"> <b>Maine ye mahina IFF mein file kar diya</b> (tick karne par quarterly GSTR-1 se ye B2B invoices hat jayenge, double entry nahi hogi)</label></div>`;
+  if(gsum(Bl,'taxable')>5000000) h+='<div class="gwarn">⚠ IFF mein ek mahine ka B2B taxable value ₹50 lakh tak hi allowed hai. Portal par limit confirm karo.</div>';
+  h+=tbl('IFF Table 4A — B2B Invoices',['GSTIN','Receiver','Invoice No','Date','Invoice Value','Place of Supply','Rate','Taxable','IGST','CGST','SGST'],
+    B.flatMap(c=>c.lines.filter(l=>l.rate>0).map(l=>[c.gstin,rcvName(c.b),c.b.docNo,gdt(c.b.date),gf(c.b.grand),stName(c.pos),l.rate+'%',gf(l.taxable),gf(l.igst),gf(l.cgst),gf(l.sgst)])),['TOTAL','','','','','','',...trio(Bl)],4,'B2B');
+  h+='<div class="gsh">💳 PMT-06 — is mahine ka cash tax (25 tarikh tak)</div>';
+  h+=itcInputsHtml([m],'ITC (is mahine ka, GSTR-2B / ledger se)');
+  const L={i:gsum(A,'igst'),c:gsum(A,'cgst'),s:gsum(A,'sgst')}, u=utilise(L,itcSum([m]));
+  h+=tbl('PMT-06 — Self-assessment method (is mahine ki sale − ITC)',['Tax','Tax Payable','Paid via ITC-IGST','Paid via ITC-CGST','Paid via ITC-SGST','Cash (PMT-06 se bharo)'],u,null,1);
+  const cash=+u[0][5]+ +u[1][5]+ +u[2][5];
+  h+=cash>0?`<div class="gwarn">💳 Is mahine ₹${gf(cash)} cash tax banta hai. PMT-06 challan se 25 tarikh tak bharo, aur "PMT-06 paid" quarter ke 3B tab mein likh lo.</div>`:'<div class="ginfo">✓ Cash tax nahi banta (ITC se cover ya sale nahi), is mahine portal kholne ki zaroorat nahi (agar IFF nahi bhejna).</div>';
+  return h;
 }
 function r9(C,from,to){
   const y=+from.slice(0,4), mons=[]; for(let k=0;k<12;k++){ const d=new Date(y,3+k,1); mons.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')); }
@@ -2016,40 +2098,85 @@ function r9(C,from,to){
   return h+'<div class="gnote">GSTR-9 mein purchases (Table 8 etc.), advances, credit/debit notes aur paid-vs-payable portal ke GSTR-1/3B data se hi auto-populate hote hain. Ye summary Bills Log se bana reference hai. Applicability (turnover limit) aur GSTR-9C ke liye CA se confirm karein.</div>';
 }
 function gstrRange(){
-  if(gstrKind==='GSTR-9'){ const y=+document.getElementById('gstrFY').value; return [`${y}-04-01`,`${y+1}-03-31`,`FY ${y}-${String(y+1).slice(2)}`]; }
+  const k=gstrKind, f=gstrFreq(), fy=+document.getElementById('gstrFY').value, pad=n=>String(n).padStart(2,'0'), ym=d=>d.getFullYear()+'-'+pad(d.getMonth()+1);
+  if(k==='GSTR-9') return {from:`${fy}-04-01`,to:`${fy+1}-03-31`,label:`FY ${fy}-${String(fy+1).slice(2)}`,months:[],fy};
+  if(f==='Q' && (k==='GSTR-1'||k==='GSTR-3B')){
+    const q=+document.getElementById('gstrQ').value, sm=[3,6,9,0][q-1], sy=q===4?fy+1:fy;
+    const months=[0,1,2].map(i=>ym(new Date(sy,sm+i,1))), last=new Date(sy,sm+3,0);
+    return {from:months[0]+'-01',to:`${ym(last)}-${pad(last.getDate())}`,label:`FY ${fy}-${String(fy+1).slice(2)} Q${q}`,key:`${fy}-Q${q}`,months,fy,q};
+  }
   const m=document.getElementById('gstrMonth').value||todayStr().slice(0,7), [y,mo]=m.split('-').map(Number);
-  return [`${m}-01`,`${m}-${String(new Date(y,mo,0).getDate()).padStart(2,'0')}`,m];
+  return {from:`${m}-01`,to:`${m}-${pad(new Date(y,mo,0).getDate())}`,label:m,key:m,months:[m],fy:mo>=4?y:y-1};
 }
 function renderGstr(){
-  gstrParts=[]; const [from,to,label]=gstrRange(), g=sellerGst();
-  const C=getBillsLog().filter(b=>b.type==='Invoice'&&b.date>=from&&b.date<=to).map(billCalc);
-  const A=C.flatMap(c=>c.lines.filter(l=>l.rate>0)), w=[];
+  gstrParts=[]; const R=gstrRange(), g=sellerGst(), f=gstrFreq(), k=gstrKind;
+  const all=getBillsLog().filter(b=>b.type==='Invoice'&&b.date>=R.from&&b.date<=R.to), C=all.map(billCalc);
+  const A=C.flatMap(c=>c.lines.filter(l=>l.rate>0)), w=[], info=[];
   if(!g.gstin) w.push('Settings → GST Details mein apna GSTIN daalo.');
-  if(!sellerState()) w.push('Seller State code missing hai — sab sales intra-state (CGST+SGST) maani ja rahi hain.');
-  if(!C.length) w.push('Is period mein Bills Log mein koi saved Invoice nahi mila. Invoice banake "Save Bill & Print" karo.');
-  const card=(l,v)=>`<div class="gcard">${l}<b>${v}</b></div>`;
-  let h=(gstrKind==='GSTR-9'?'':'')+w.map(x=>`<div class="gwarn">⚠ ${escapeHtml(x)}</div>`).join('')
+  if(!sellerState()) w.push('Seller State code missing hai: sab sales intra-state (CGST+SGST) maani ja rahi hain.');
+  all.forEach(b=>{
+    const gs=(b.gstin||'').trim();
+    if(gs&&gs.length!==15) w.push(`${b.docNo}: GSTIN 15 character ka nahi, B2C maana ja raha hai.`);
+    if((b.docNo||'').length>16) w.push(`${b.docNo}: invoice number 16 character se bada hai (GST limit 16).`);
+    if((b.items||[]).some(it=>(it.name||it.amount)&&!String(it.hsn||'').trim())) w.push(`${b.docNo}: kisi item mein HSN/SAC missing hai.`);
+  });
+  dupNumbers().forEach(n=>w.push(`Duplicate invoice number: ${n}`));
+  if(!C.length){
+    if(k==='QRMP-M') info.push('Is mahine koi sale nahi: kuch file karna nahi hai.');
+    else if(k==='GSTR-9') w.push('Is financial year mein koi saved Invoice nahi mila.');
+    else info.push(f==='Q'?'Is quarter mein koi sale nahi: Nil GSTR-1 aur Nil GSTR-3B (quarterly) file karna zaroori hai.':'Is mahine koi sale nahi: GSTR-1 mein "File Nil GSTR-1" tick karo aur GSTR-3B bhi Nil file karo. Dono zaroori hain.');
+  }
+  const shown=w.slice(0,8), card=(l,v)=>`<div class="gcard">${l}<b>${v}</b></div>`;
+  let h=shown.map(x=>`<div class="gwarn">⚠ ${escapeHtml(x)}</div>`).join('')+(w.length>8?`<div class="gwarn">… aur ${w.length-8} warning</div>`:'')+info.map(x=>`<div class="ginfo">ℹ ${escapeHtml(x)}</div>`).join('')
     +`<div class="gcards">${card('Invoices',C.length)}${card('Taxable Value','₹'+gf(gsum(A,'taxable')))}${card('IGST','₹'+gf(gsum(A,'igst')))}${card('CGST','₹'+gf(gsum(A,'cgst')))}${card('SGST','₹'+gf(gsum(A,'sgst')))}${card('Invoice Value','₹'+gf(gsum(C.map(c=>c.b),'grand')))}</div>`;
-  h+=gstrKind==='GSTR-1'?r1(C):gstrKind==='GSTR-3B'?r3b(C,label):r9(C,from,to);
-  h+='<div class="gnote">⚠ Ye working summary Bills Log ke saved invoices se bani hai (credit/debit notes, exports, SEZ, RCM aur advances shamil nahi). Portal par file karne se pehle apne CA se verify karein.</div>';
-  gstrTitle=`${gstrKind} — ${label}${g.gstin?' — GSTIN '+g.gstin:''}`;
+  h+=gdue(gdueRows(R,k,f));
+  h+=k==='GSTR-1'?r1(C,R,f):k==='GSTR-3B'?r3b(C,R,f):k==='QRMP-M'?rQ(C,R,f):r9(C,R.from,R.to);
+  h+=gstrFreqHelp();
+  h+='<div class="gnote">⚠ Ye working summary Bills Log ke saved invoices se bani hai (credit/debit notes, exports, SEZ, RCM aur advances shamil nahi). Portal par file karne se pehle numbers ek baar match kar lo.</div>';
+  gstrLabel=R.label; gstrTitle=`${k==='QRMP-M'?'IFF + PMT-06':k} — ${R.label}${g.gstin?' — GSTIN '+g.gstin:''}`;
   document.getElementById('gstrOut').innerHTML=h;
 }
-function gstrSetKind(k){
-  gstrKind=k;
-  document.getElementById('gstrMonth').style.display=k==='GSTR-9'?'none':'';
-  document.getElementById('gstrFY').style.display=k==='GSTR-9'?'':'none';
-  renderGstr();
+const gstrFreq=()=>loadJSON('app_gstFreq',{}).freq||'M';
+let gstrLabel='';
+function gstrFreqHelp(){
+  const mo=new Date().getMonth()+1, nxt=mo>=11||mo<=1?'Q4 (Jan–Mar), 31 Jan tak':mo>=2&&mo<=4?'Q1 (Apr–Jun), 30 Apr tak':mo>=5&&mo<=7?'Q2 (Jul–Sep), 31 Jul tak':'Q3 (Oct–Dec), 31 Oct tak';
+  return `<details class="ginfo" style="margin-top:14px;"><summary><b>Monthly ↔ Quarterly (QRMP) kaise badlein?</b></summary>
+  <div style="line-height:1.7;margin-top:6px;">Abhi khuli window: <b>${nxt}</b> (chalu quarter ke beech mein nahi badal sakte).<br>
+  GST portal → Services → Returns → <b>Opt-in for Quarterly Return</b> → Financial Year chuno → SEARCH → quarter ke saamne Monthly/Quarterly chuno → SAVE → OK.<br>
+  Shart: pichla due GSTR-3B file hona chahiye. Ek baar save kiya to aage ke quarters par bhi wahi chalta hai.<br>
+  Windows: Q1 1 Feb–30 Apr • Q2 1 May–31 Jul • Q3 1 Aug–31 Oct • Q4 1 Nov–31 Jan.<br>
+  Yahan upar "Monthly / Quarterly" wahi chuno jo portal par set hai.</div></details>`;
 }
-function gstrCsv(){
+function gstrSetKind(k){ gstrKind=k; gstrLayout(); renderGstr(); }
+function gstrSetFreq(f){ saveJSON('app_gstFreq',{freq:f}); gstrBuildKinds(); gstrLayout(); renderGstr(); }
+function gstrBuildKinds(){
+  const q=gstrFreq()==='Q', sel=document.getElementById('gstrKindSel');
+  const opts=q?[['GSTR-1','GSTR-1 (Quarterly)'],['GSTR-3B','GSTR-3B (Quarterly)'],['QRMP-M','IFF + PMT-06 (Month 1/2)'],['GSTR-9','GSTR-9 (Annual)']]:[['GSTR-1','GSTR-1'],['GSTR-3B','GSTR-3B'],['GSTR-9','GSTR-9 (Annual)']];
+  if(!opts.some(o=>o[0]===gstrKind)) gstrKind='GSTR-1';
+  sel.innerHTML=opts.map(o=>`<option value="${o[0]}"${o[0]===gstrKind?' selected':''}>${o[1]}</option>`).join('');
+}
+function gstrLayout(){
+  const k=gstrKind, qk=gstrFreq()==='Q'&&(k==='GSTR-1'||k==='GSTR-3B'), k9=k==='GSTR-9', show=(id,on)=>{ document.getElementById(id).style.display=on?'':'none'; };
+  show('gstrMonth',!k9&&!qk); show('gstrFY',k9||qk); show('gstrQ',qk);
+  show('gstrBtnB2B',k==='GSTR-1'||k==='QRMP-M'); show('gstrBtnB2C',k==='GSTR-1');
+}
+function gstrInit(){
+  document.getElementById('gstrFreq').value=gstrFreq();
+  const mo=new Date().getMonth(); document.getElementById('gstrQ').value=String(mo>=3&&mo<=5?1:mo>=6&&mo<=8?2:mo>=9?3:4);
+  gstrBuildKinds(); gstrLayout();
+}
+function gstrCsv(which){
   if(!gstrParts.length){ alert('Pehle report generate karo.'); return; }
-  const out=gstrParts.map(p=>[csvEscape(p.title),p.head.map(csvEscape).join(','),...p.rows.map(r=>r.map(csvEscape).join(','))].join('\n')).join('\n\n');
-  downloadFile('\ufeff'+out,`${gstrKind}-${gstrTitle.split(' — ')[1].replace(/\s/g,'')}.csv`,'text/csv');
+  const parts=which?gstrParts.filter(p=>p.sheet===which):gstrParts;
+  if(!parts.length){ alert('Is sheet mein koi table nahi hai.'); return; }
+  const out=parts.map(p=>[csvEscape(p.title),p.head.map(csvEscape).join(','),...p.rows.map(r=>r.map(csvEscape).join(','))].join('\n')).join('\n\n');
+  downloadFile('\ufeff'+out,`${gstrKind}-${gstrLabel.replace(/\s+/g,'')}${which?'-'+which:''}.csv`,'text/csv');
 }
 (function(){
   const d=new Date(), y0=d.getMonth()>=3?d.getFullYear():d.getFullYear()-1, fy=document.getElementById('gstrFY');
   for(let k=0;k<5;k++) fy.innerHTML+=`<option value="${y0-k}">FY ${y0-k}-${String(y0-k+1).slice(2)}</option>`;
   document.getElementById('gstrMonth').value=todayStr().slice(0,7);
+  gstrInit();
   const sw=switchTab; switchTab=function(t){ sw(t); const c2=document.getElementById('convertBtn2'); if(c2) c2.style.display=t==='invoice'?'inline-block':'none'; if(t==='gstr') renderGstr(); if(t==='bills') renderBillsLog(); updatePrintBtn(); };
 })();
 
@@ -2092,7 +2219,7 @@ const GH='https://api.github.com';
 const ghCfg=()=>loadJSON('billdesk_sync',{});
 let ghBusy=false, ghApplying=false, ghTimer=null, ghVer=0;
 const _saveJSON=saveJSON;
-const SETTING_KEYS=['bizProfile','terms','upi','bankDetails','gst','numbering','itc','logo','sign'];
+const SETTING_KEYS=['bizProfile','terms','upi','bankDetails','gst','numbering','itc','logo','sign','gstFreq','pmt6','iff'];
 const COLL={app_clients:'clients',app_products:'products',app_billsLog:'billsLog'};
 function stampColl(k,v){
   const col=COLL[k], prev=loadJSON(k,[]), pm=new Map(prev.map(x=>[x.id,x])), now=Date.now(), del=loadJSON('billdesk_deleted',{}); del[col]=del[col]||{};
@@ -2123,7 +2250,7 @@ function b64enc(str){ const u=new TextEncoder().encode(str); let s='',i=0; for(;
 const b64dec=b=>new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g,'')),c=>c.charCodeAt(0)));
 function buildBackup(){
   const L=(k,f)=>loadJSON('app_'+k,f);
-  return {app:'BillDesk',v:2,savedAt:new Date().toISOString(),bizProfile:L('bizProfile',''),terms:L('terms',{}),upi:L('upi',{}),bankDetails:L('bankDetails',{}),gst:L('gst',{}),numbering:L('numbering',{}),itc:L('itc',{}),logo:L('logo',''),sign:L('sign',''),clients:getClients(),products:getProducts(),billsLog:getBillsLog(),ts:loadJSON('billdesk_ts',{}),deleted:loadJSON('billdesk_deleted',{})};
+  return {app:'BillDesk',v:2,savedAt:new Date().toISOString(),bizProfile:L('bizProfile',''),terms:L('terms',{}),upi:L('upi',{}),bankDetails:L('bankDetails',{}),gst:L('gst',{}),numbering:L('numbering',{}),itc:L('itc',{}),gstFreq:L('gstFreq',{}),pmt6:L('pmt6',{}),iff:L('iff',{}),logo:L('logo',''),sign:L('sign',''),clients:getClients(),products:getProducts(),billsLog:getBillsLog(),ts:loadJSON('billdesk_ts',{}),deleted:loadJSON('billdesk_deleted',{})};
 }
 function applyBackup(d){
   ghApplying=true;
@@ -2310,6 +2437,20 @@ async function savePin(){
 function removePin(){ if(!confirm('PIN hata dein?')) return; saveJSON('billdesk_lock',{}); lockUi(); }
 document.addEventListener('visibilitychange',()=>{ if(document.hidden) hiddenAt=Date.now(); else if(lockCfg().hash && hiddenAt && Date.now()-hiddenAt>300000) lockApp(); });
 lockUi(); lockApp();
+
+/* ---------- PLACE OF SUPPLY AUTO-FILL FROM CLIENT GSTIN ---------- */
+function syncPos(doc){
+  const gs=document.getElementById('gstin-'+doc), ps=document.getElementById('pos-'+doc); if(!gs||!ps) return;
+  const code=(gs.value.trim().match(/^\d{2}/)||[''])[0];
+  if(document.activeElement!==ps){
+    if(code && (!ps.value || ps.value===ps.dataset.auto)){ ps.value=code; ps.dataset.auto=code; }
+    else if(!code && ps.value && ps.value===ps.dataset.auto){ ps.value=''; ps.dataset.auto=''; }
+  }
+  let nm=document.getElementById('posName-'+doc);
+  if(!nm){ nm=document.createElement('small'); nm.id='posName-'+doc; nm.style.cssText='display:block;color:#0f5c4c;font-size:11px;text-align:right;'; ps.parentNode.appendChild(nm); }
+  nm.textContent=STATES[ps.value.trim()]||'';
+}
+document.addEventListener('input',e=>{ const m=(e.target.id||'').match(/^(gstin|pos)-(invoice|quote|challan)$/); if(m) calcTotals(m[2]); });
 
 /* ---------- PRINT ONLY AFTER SAVE + INVOICE -> ESTIMATE/QUOTATION ---------- */
 var savedSig={invoice:null,quote:null};
