@@ -334,6 +334,7 @@
 #printMode{padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;font-size:13px;align-self:center}
 
 #sheet-settings label input[type=number]{display:block;width:100%;margin-top:3px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;background:#fff}
+@media(max-width:700px){#ppGrid{grid-template-columns:minmax(0,1fr)!important}}
 </style>
 </head>
 <body>
@@ -859,6 +860,7 @@ Phone: +91 00000 00000</textarea>
     <button class="small" onclick="savePosCfg()">Save</button>
     <button class="small secondary" onclick="posTestPrint(58)">🧾 Test print 58mm</button>
     <button class="small secondary" onclick="posTestPrint(80)">🧾 Test print 80mm</button>
+    <button class="small" onclick="openPosPreview()">👁 Preview &amp; edit header/footer</button>
     <span class="saved-msg" id="savedMsgPos">Saved ✓</span>
   </div>
 
@@ -927,6 +929,35 @@ Phone: +91 00000 00000</textarea>
     <input id="lockPin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" onkeydown="if(event.key==='Enter')unlockApp()">
     <button onclick="unlockApp()">Unlock</button>
     <div id="lockMsg"></div>
+  </div>
+</div>
+
+<div id="posPrevModal" class="modal" style="display:none">
+  <div class="modal-card" style="max-width:880px;max-height:94vh;overflow:auto">
+    <h3>🧾 POS bill preview</h3>
+    <div id="ppGrid" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start">
+      <div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <label>Paper<select id="ppPaper" onchange="posPreviewRender()" style="width:100%;padding:8px;margin-top:4px"><option value="58">58 mm</option><option value="80">80 mm</option></select></label>
+          <label>Document<select id="ppDoc" onchange="posPreviewRender()" style="width:100%;padding:8px;margin-top:4px"><option value="invoice">Invoice</option><option value="quote">Quotation</option><option value="challan">Challan</option></select></label>
+        </div>
+        <label>Header (har line alag, pehli line bold &amp; badi). Khali chhodo to Settings ka "Billed By" use hoga
+          <textarea id="ppHdr" rows="4" oninput="posPreviewRender()" style="display:block;width:100%;margin-top:4px;padding:8px;border:1px solid var(--line);border-radius:6px;font:13px/1.4 inherit;resize:vertical" placeholder="Shop ka naam&#10;Address&#10;Phone: 98xxxxxxxx"></textarea></label>
+        <label>Footer (har line alag). Khali chhodo to default ("Thank you, visit again!")
+          <textarea id="ppFtr" rows="3" oninput="posPreviewRender()" style="display:block;width:100%;margin-top:4px;padding:8px;border:1px solid var(--line);border-radius:6px;font:13px/1.4 inherit;resize:vertical" placeholder="Thank you, visit again!&#10;Goods once sold will not be taken back"></textarea></label>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px">Preview mein items khali ho to sample items dikhte hain. Print karte waqt asli bill ke items aate hain. Footer sab documents par lagta hai (Challan par bhi).</div>
+        <div class="pm-actions" style="justify-content:flex-start;flex-wrap:wrap;gap:6px">
+          <button class="small" onclick="savePosPreview()">Save</button>
+          <button class="small secondary" onclick="posPreviewPrint()">🖨 Print ye preview</button>
+          <button class="small secondary" onclick="posPreviewReset()">Default par lao</button>
+          <button class="small secondary" onclick="closePosPreview()">Close</button>
+          <span class="saved-msg" id="savedMsgPp">Saved ✓</span>
+        </div>
+      </div>
+      <div style="background:#cfd3d1;padding:12px;border-radius:8px;overflow:auto;max-height:72vh;min-width:0">
+        <iframe id="ppFrame" title="POS bill preview" style="border:0;background:#fff;display:block;margin:0 auto;box-shadow:0 2px 10px rgba(0,0,0,.3);width:58mm;height:300px"></iframe>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -2643,12 +2674,16 @@ function buildChallanSheet(doc){
 }
 
 /* ---------- POS THERMAL RECEIPT (58/80 mm) ---------- */
-async function buildReceipt(doc,mode){
-  const w=mode==='POS58'?58:80, t=computeDocTotals(doc), challan=doc==='challan';
+async function buildReceiptHtml(doc,mode,over){
+  over=over||{};
+  const w=mode==='POS58'?58:80, challan=doc==='challan'; let t=computeDocTotals(doc);
+  if(over.sample && !t.items.filter(it=>it.name||it.amount).length){
+    t={items:[{name:'Sample item',qty:2,unit:'pcs',rate:100,amount:200,taxRate:18},{name:'Another item',qty:1,unit:'pcs',rate:50,amount:50,taxRate:5}],subtotal:250,discPct:0,totalTax:38.5,extra:0,extraTax:0,roundOff:0.5,grand:289};
+  }
   const _c=posCfg(), logoHtml=await posLogoData((w===58?_c.w58:_c.w80)-3);
   const g=id=>{ const e=document.getElementById(id+'-'+doc); return e?e.value:''; };
   const f2n=n=>(Math.round(((+n||0)+Number.EPSILON)*100)/100).toFixed(2), E=escapeHtml;
-  const by=g('billedBy').split('\n').filter(x=>x.trim()), to=g('billedTo').split('\n'), gs=sellerGst();
+  const hdrTxt=(over.hdr!==undefined?over.hdr:_c.hdr)||'', by=(hdrTxt.trim()?hdrTxt:(g('billedBy').trim()||!over.sample?g('billedBy'):'Your Business Name\nYour address, City')).split('\n').filter(x=>x.trim()), to=g('billedTo').split('\n'), gs=sellerGst();
   const showPrice=!challan||((document.getElementById('dcShowPrice')||{}).value!=='0');
   const items=t.items.filter(it=>it.name||it.amount);
   const now=new Date(), d0=g('invDate'), dt=(d0?d0.split('-').reverse().join('/'):now.toLocaleDateString('en-IN'))+(d0===todayStr()?' '+now.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'');
@@ -2661,6 +2696,7 @@ async function buildReceipt(doc,mode){
   const vh=challan?['dcVehicle','dcReason'].map(id=>{ const e=document.getElementById(id); return e&&e.value?`<tr><td colspan="2">${id==='dcVehicle'?'Vehicle':'Reason'}: ${E(e.value)}</td></tr>`:''; }).join(''):'';
   const upiC=loadJSON('app_upi',{upiId:'',payeeName:''});
   const qrHtml=(_c.qr&&showPrice&&!challan&&upiC.upiId&&t.grand>0)?posQrHtml(`upi://pay?pa=${encodeURIComponent(upiC.upiId)}&pn=${encodeURIComponent(upiC.payeeName||'Business')}&am=${f2n(t.grand)}&cu=INR&tn=${encodeURIComponent(g('invNo'))}`,(w===58?_c.w58:_c.w80)-3,_c.qrW,upiC.upiId):'';
+  const ftrTxt=(over.ftr!==undefined?over.ftr:_c.ftr)||'', ftrHtml=ftrTxt.trim()?ftrTxt.split('\n').filter(x=>x.trim()).map(x=>`<div class="c">${E(x)}</div>`).join(''):`<div class="c">${challan?'Received in good condition':'Thank you, visit again!'}</div>`;
   const html=`<div id="receipt"${w===58?' class="w58"':''}>
     ${logoHtml}<div class="c b big">${E(by[0]||'')}</div>
     ${by.slice(1).map(x=>`<div class="c">${E(x)}</div>`).join('')}
@@ -2675,10 +2711,11 @@ async function buildReceipt(doc,mode){
     ${showPrice?`<table>${sums}</table><div class="hr"></div><table><tr class="tot"><td>TOTAL</td><td class="r">Rs ${f2n(t.grand)}</td></tr></table><div class="hr"></div>`:''}
     ${qrHtml}<div>Items: ${items.length}</div>
     <div class="hr"></div>
-    <div class="c">${challan?'Received in good condition':'Thank you, visit again!'}</div>
+    ${ftrHtml}
     <div class="c">&nbsp;</div></div>`;
-  posPrint(html,w);
+  return {html,w};
 }
+async function buildReceipt(doc,mode){ const r=await buildReceiptHtml(doc,mode); posPrint(r.html,r.w); }
 function posQrHtml(uri,maxMm,wMm,label){
   try{
     const qr=qrcode(0,'M'); qr.addData(uri); qr.make();
@@ -2704,13 +2741,13 @@ async function posLogoData(maxMm){
   }catch(e){ return ''; }
 }
 function posCfg(){
-  const c=Object.assign({w58:44,w80:68,ml:0,fs:0,pageEq:true,logo:true,logoW:26,logoT:160,qr:true,qrW:30},loadJSON('billdesk_posCfg',{}));
+  const c=Object.assign({w58:44,w80:68,ml:0,fs:0,pageEq:true,logo:true,logoW:26,logoT:160,qr:true,qrW:30,hdr:'',ftr:''},loadJSON('billdesk_posCfg',{}));
   c.w58=Math.min(48,Math.max(30,+c.w58||44)); c.w80=Math.min(72,Math.max(40,+c.w80||68));   // printer ki dot-width se zyada kabhi nahi
   return c;
 }
 function savePosCfg(){
   const v=(id,d)=>{ const n=parseFloat(document.getElementById(id).value); return isNaN(n)?d:Math.max(0,n); };
-  saveJSON('billdesk_posCfg',{w58:Math.min(48,Math.max(30,v('posW58',44))),w80:Math.min(72,Math.max(40,v('posW80',68))),ml:Math.min(10,v('posML',0)),fs:Math.min(16,v('posFS',0)),pageEq:document.getElementById('posPageEq').checked,logo:document.getElementById('posLogo').checked,logoW:Math.min(60,Math.max(10,v('posLogoW',26))),logoT:Math.min(230,Math.max(60,v('posLogoT',160))),qr:document.getElementById('posQr').checked,qrW:Math.min(44,Math.max(20,v('posQrW',30)))});
+  saveJSON('billdesk_posCfg',Object.assign({},loadJSON('billdesk_posCfg',{}),{w58:Math.min(48,Math.max(30,v('posW58',44))),w80:Math.min(72,Math.max(40,v('posW80',68))),ml:Math.min(10,v('posML',0)),fs:Math.min(16,v('posFS',0)),pageEq:document.getElementById('posPageEq').checked,logo:document.getElementById('posLogo').checked,logoW:Math.min(60,Math.max(10,v('posLogoW',26))),logoT:Math.min(230,Math.max(60,v('posLogoT',160))),qr:document.getElementById('posQr').checked,qrW:Math.min(44,Math.max(20,v('posQrW',30)))}));
   loadPosCfgUi(); flashSaved('savedMsgPos');
 }
 function loadPosCfgUi(){ const c=posCfg(); document.getElementById('posW58').value=c.w58; document.getElementById('posW80').value=c.w80; document.getElementById('posML').value=c.ml; document.getElementById('posFS').value=c.fs; document.getElementById('posPageEq').checked=!!c.pageEq; document.getElementById('posLogo').checked=!!c.logo; document.getElementById('posLogoW').value=c.logoW; document.getElementById('posLogoT').value=c.logoT; document.getElementById('posQr').checked=!!c.qr; document.getElementById('posQrW').value=c.qrW; }
@@ -2724,21 +2761,52 @@ async function posTestPrint(w){
     <div class="hr"></div><table><tr class="b"><td>Qty x Rate</td><td class="r">GST</td><td class="r">Amount</td></tr><tr><td>1 x 1234.56</td><td class="r">18%</td><td class="r">1234.56</td></tr></table>
     <div class="hr"></div><div>Dono taraf ka box poora dikhe aur Amount ke 2 decimal poore ho, to width sahi hai.</div><div class="hr"></div>${qrT}<div class="c">&nbsp;</div></div>`,w);
 }
-function posPrint(html,w){
+function posCssFor(w){
   const cfg=posCfg(), pw=Math.min(w,w===58?cfg.w58:cfg.w80), pg=cfg.pageEq?pw:w, fsRule=cfg.fs>0?`#receipt{font-size:${cfg.fs}px!important}`:'';
-  const old=document.getElementById('posFrame'); if(old) old.remove();
-  const f=document.createElement('iframe'); f.id='posFrame'; f.style.cssText='position:fixed;left:-20px;top:0;width:1px;height:1px;border:0;opacity:0;';
-  document.body.appendChild(f);
   const css=`${fsRule}@page{margin:0;size:${pg}mm auto}html,body{margin:0!important;padding:0!important;background:#fff}
   #receipt{background:#fff;color:#000;width:${pw}mm;margin-left:${cfg.ml}mm;padding:2mm 1.5mm;box-sizing:border-box;font:12px/1.3 "Courier New",Courier,monospace}
   #receipt.w58{font-size:11px}#receipt .c{text-align:center}#receipt .b{font-weight:700}#receipt .big{font-size:1.35em}
   #receipt .hr{border-top:1px dashed #000;margin:4px 0}#receipt table{width:100%;border-collapse:collapse}
   #receipt img{display:block;margin:0 auto 2px;image-rendering:pixelated}#receipt td,#receipt th{padding:1px 0;vertical-align:top;font-weight:inherit}#receipt .r{text-align:right}#receipt .tot td{font-weight:700;font-size:1.1em}`;
+  return {css,pw,pg};
+}
+function posPrint(html,w){
+  const {css}=posCssFor(w);
+  const old=document.getElementById('posFrame'); if(old) old.remove();
+  const f=document.createElement('iframe'); f.id='posFrame'; f.style.cssText='position:fixed;left:-20px;top:0;width:1px;height:1px;border:0;opacity:0;';
+  document.body.appendChild(f);
   const d=f.contentWindow.document; d.open(); d.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>POS Bill</title><style>${css}</style></head><body>${html}</body></html>`); d.close();
   f.contentWindow.onafterprint=()=>setTimeout(()=>f.remove(),500);
   const imgs=[...d.images], go=()=>{ f.contentWindow.focus(); f.contentWindow.print(); };
   Promise.race([Promise.all(imgs.map(i=>i.complete?1:new Promise(r=>{ i.onload=i.onerror=r; }))),new Promise(r=>setTimeout(r,2000))]).then(()=>setTimeout(go,250));
 }
+
+/* ---------- POS preview popup ---------- */
+let _ppT=null,_ppSeq=0,_ppLast=null;
+function openPosPreview(){
+  const c=posCfg(), g=id=>document.getElementById(id);
+  g('ppHdr').value=c.hdr||''; g('ppFtr').value=c.ftr||'';
+  g('ppPaper').value=(g('printMode')&&g('printMode').value==='POS80')?'80':'58';
+  g('ppDoc').value=DOC_TABS.includes(currentTab)?currentTab:'invoice';
+  g('posPrevModal').style.display='flex'; posPreviewDraw();
+}
+function closePosPreview(){ document.getElementById('posPrevModal').style.display='none'; }
+function posPreviewRender(){ clearTimeout(_ppT); _ppT=setTimeout(posPreviewDraw,150); }
+async function posPreviewDraw(){
+  const seq=++_ppSeq, g=id=>document.getElementById(id), w=g('ppPaper').value==='80'?80:58;
+  let r; try{ r=await buildReceiptHtml(g('ppDoc').value,w===58?'POS58':'POS80',{hdr:g('ppHdr').value,ftr:g('ppFtr').value,sample:true}); }catch(e){ return; }
+  if(seq!==_ppSeq) return;
+  _ppLast=r; const f=g('ppFrame'); f.style.width=w+'mm';
+  const d=f.contentWindow.document; d.open(); d.write('<!DOCTYPE html><html><head><meta charset="utf-8"><style>'+posCssFor(w).css+'</style></head><body>'+r.html+'</body></html>'); d.close();
+  const fit=()=>{ f.style.height=(d.documentElement.scrollHeight+4)+'px'; }; fit(); [...d.images].forEach(i=>{ i.onload=fit; });
+}
+function savePosPreview(){
+  const c=loadJSON('billdesk_posCfg',{}); c.hdr=document.getElementById('ppHdr').value; c.ftr=document.getElementById('ppFtr').value;
+  saveJSON('billdesk_posCfg',c); flashSaved('savedMsgPp');
+}
+function posPreviewReset(){ document.getElementById('ppHdr').value=''; document.getElementById('ppFtr').value=''; posPreviewDraw(); }
+function posPreviewPrint(){ if(_ppLast) posPrint(_ppLast.html,_ppLast.w); }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const m=document.getElementById('posPrevModal'); if(m&&m.style.display==='flex') closePosPreview(); } });
 loadPosCfgUi();
 const _pm=loadJSON('billdesk_printMode','A4'); if(document.getElementById('printMode')) document.getElementById('printMode').value=_pm||'A4';
 
