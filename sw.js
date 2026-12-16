@@ -1,5 +1,5 @@
-const V = 'billdesk-v1';
-const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+const V = 'billdesk-v2';
+const ASSETS = ['./', './bill.html', './manifest.json', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
@@ -15,7 +15,7 @@ self.addEventListener('fetch', e => {
       const net = fetch(e.request).then(r => {
         if (r.ok) { const copy = r.clone(); caches.open(V).then(c => c.put(e.request, copy)); }
         return r;
-      }).catch(() => cached || caches.match('./index.html'));
+      }).catch(() => cached || caches.match('./bill.html'));
       return cached || net;
     })
   );
