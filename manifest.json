@@ -2,7 +2,7 @@
   "name": "BillDesk",
   "short_name": "BillDesk",
   "description": "Offline billing: Invoice, Estimate, Quotation, GSTR",
-  "start_url": "./index.html",
+  "start_url": "./bill/bill.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f1f4f3",
